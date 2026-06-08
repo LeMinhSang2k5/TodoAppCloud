@@ -1,7 +1,6 @@
 export const SETTING_TABS = [
   { id: "account", label: "Tài khoản" },
   { id: "general", label: "Chung" },
-  { id: "subscription", label: "Gói dịch vụ" },
   { id: "theme", label: "Giao diện" },
   { id: "sidebar", label: "Thanh bên" },
   { id: "quickAdd", label: "Thêm nhanh" },
@@ -16,7 +15,6 @@ export const SETTING_TABS = [
 export const WORKSPACE_TABS = [
   { id: "wsGeneral", label: "Chung" },
   { id: "wsPeople", label: "Thành viên" },
-  { id: "wsSubscription", label: "Gói dịch vụ" },
 ];
 
 export const DAY_OPTIONS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -28,7 +26,6 @@ export const DEFAULT_CLIENT_SETTINGS = {
     startOfWeek: "monday",
     homeView: "inbox",
   },
-  subscription: { plan: "free" },
   theme: { mode: "system", reduceMotion: false },
   sidebar: { showTaskCounts: true, showCompletedCount: false, compactMode: false },
   quickAdd: { smartDateParsing: true, defaultToInbox: true, addToBottom: false },
@@ -45,7 +42,7 @@ export const DEFAULT_CLIENT_SETTINGS = {
   backups: { autoBackup: true, backupFrequency: "weekly" },
   integrations: { googleCalendar: false, slack: false, github: false },
   calendars: { weekStartsOn: "monday", showWeekends: true, timezone: "auto" },
-  workspace: { name: "SLMobbin", allowInvites: true, invitedEmails: [], plan: "team_free" },
+  workspace: { name: "SLMobbin", allowInvites: true, invitedEmails: [] },
 };
 
 export function mergeClientSettings(stored) {

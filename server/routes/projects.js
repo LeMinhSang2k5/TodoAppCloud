@@ -6,6 +6,25 @@ import Task from "../models/Task.js";
 const router = express.Router();
 router.use(requireAuth);
 
+function normalizeSharedWith(value) {
+  if (!Array.isArray(value)) return [];
+
+  const seen = new Set();
+  return value.reduce((members, item) => {
+    const email = String(item?.email || "").trim().toLowerCase();
+    if (!email || seen.has(email)) return members;
+    seen.add(email);
+    const invitedAt = item?.invitedAt ? new Date(item.invitedAt) : new Date();
+    members.push({
+      email,
+      role: item?.role === "editor" ? "editor" : "viewer",
+      status: item?.status === "accepted" ? "accepted" : "pending",
+      invitedAt: Number.isNaN(invitedAt.getTime()) ? new Date() : invitedAt,
+    });
+    return members;
+  }, []);
+}
+
 // GET /api/projects
 router.get("/", async (req, res) => {
   try {
@@ -19,7 +38,7 @@ router.get("/", async (req, res) => {
 // POST /api/projects
 router.post("/", async (req, res) => {
   try {
-    const { name, color, view, type, folderId } = req.body;
+    const { name, color, view, type, folderId, sharedWith } = req.body;
 
     if (!name?.trim()) {
       return res.status(400).json({ message: "Project name is required" });
@@ -35,6 +54,7 @@ router.post("/", async (req, res) => {
       view: view || "list",
       type: type || "personal",
       folderId: folderId || null,
+      sharedWith: normalizeSharedWith(sharedWith),
     });
 
     return res.status(201).json(project);
@@ -53,6 +73,10 @@ router.patch("/:id", async (req, res) => {
     fields.forEach((f) => {
       if (req.body[f] !== undefined) project[f] = req.body[f];
     });
+
+    if (req.body.sharedWith !== undefined) {
+      project.sharedWith = normalizeSharedWith(req.body.sharedWith);
+    }
 
     if (req.body.color) {
       project.colorHex = Project.COLOR_MAP[req.body.color] || project.colorHex;

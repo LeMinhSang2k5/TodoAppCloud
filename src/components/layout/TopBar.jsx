@@ -4,7 +4,7 @@ import { MoreHorizontal, Settings, Share2, Zap } from "lucide-react";
 export default function TopBar({
   title,
   showInsights,
-  onOpenProjectModal,
+  onOpenShare,
   onToggleInsights,
   onOpenSettings,
 }) {
@@ -14,7 +14,7 @@ export default function TopBar({
         <h1>{title || "Hộp thư đến"}</h1>
       </div>
       <div className="top-actions">
-        <button className="top-btn" type="button" onClick={onOpenProjectModal}>
+        <button className="top-btn" type="button" onClick={onOpenShare}>
           <Share2 size={14} /> Chia sẻ
         </button>
         <button

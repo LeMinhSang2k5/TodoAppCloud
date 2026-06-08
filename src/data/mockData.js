@@ -117,7 +117,6 @@ export const boardColumns = [
 export const settingNav = [
   "Tài khoản",
   "Chung",
-  "Gói dịch vụ",
   "Giao diện",
   "Thanh bên",
   "Thêm nhanh",

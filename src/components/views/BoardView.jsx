@@ -80,7 +80,13 @@ export default function BoardView({
         ))}
       </div>
 
-      {showInsights && <InsightsPanel onClose={onCloseInsights} />}
+      {showInsights && (
+        <InsightsPanel
+          tasks={tasks}
+          activeProject={activeProject}
+          onClose={onCloseInsights}
+        />
+      )}
     </div>
   );
 }

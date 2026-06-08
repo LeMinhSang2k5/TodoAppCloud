@@ -5,9 +5,6 @@ export const DEFAULT_SETTINGS = {
     startOfWeek: "monday",
     homeView: "inbox",
   },
-  subscription: {
-    plan: "free",
-  },
   theme: {
     mode: "system",
     reduceMotion: false,
@@ -58,7 +55,6 @@ export const DEFAULT_SETTINGS = {
     name: "SLMobbin",
     allowInvites: true,
     invitedEmails: [],
-    plan: "team_free",
   },
 };
 

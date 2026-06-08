@@ -1,0 +1,639 @@
+\documentclass[12pt,a4paper]{article}
+
+\usepackage{fontspec}
+\IfFontExistsTF{Arial}{\setmainfont{Arial}}{\setmainfont{TeX Gyre Termes}}
+\IfFontExistsTF{Arial}{\setsansfont{Arial}}{\setsansfont{TeX Gyre Heros}}
+\IfFontExistsTF{Menlo}{\setmonofont{Menlo}}{\setmonofont{Courier New}}
+
+\usepackage{geometry}
+\geometry{left=2.8cm,right=2.3cm,top=2.5cm,bottom=2.5cm}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{listings}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\setlength{\emergencystretch}{3em}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=black,
+  urlcolor=blue,
+  citecolor=black
+}
+
+\definecolor{codebg}{RGB}{247,247,247}
+\definecolor{codeframe}{RGB}{210,210,210}
+\definecolor{keywordblue}{RGB}{30,89,170}
+\definecolor{commentgreen}{RGB}{68,128,64}
+\definecolor{stringred}{RGB}{160,64,64}
+
+\lstdefinestyle{projectcode}{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{codeframe},
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  keywordstyle=\color{keywordblue}\bfseries,
+  commentstyle=\color{commentgreen},
+  stringstyle=\color{stringred},
+  tabsize=2
+}
+\lstdefinelanguage{Dockerfile}{
+  keywords={FROM,AS,WORKDIR,COPY,RUN,ENV,EXPOSE,HEALTHCHECK,CMD},
+  sensitive=true,
+  comment=[l]{\#},
+  morestring=[b]"
+}
+\lstdefinelanguage{yaml}{
+  morecomment=[l]{\#},
+  morestring=[b]",
+  sensitive=false
+}
+
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{Docker trong triển khai ứng dụng Cloud}
+\rhead{\thepage}
+\setlength{\headheight}{15pt}
+
+\titleformat{\section}{\Large\bfseries}{\thesection.}{0.6em}{}
+\titleformat{\subsection}{\large\bfseries}{\thesubsection.}{0.6em}{}
+\titleformat{\subsubsection}{\normalsize\bfseries}{\thesubsubsection.}{0.6em}{}
+
+\title{\textbf{Docker trong triển khai ứng dụng Cloud}\\[0.5em]
+\large Phân tích và thực hiện dựa trên project TaskFlow}
+\author{Sinh viên thực hiện: \underline{\hspace{6cm}}}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Docker là một nền tảng đóng gói và vận hành ứng dụng theo mô hình container. Trong triển khai ứng dụng Cloud, Docker giúp gom mã nguồn, dependency, cấu hình runtime và lệnh khởi động vào một đơn vị thống nhất, nhờ đó ứng dụng có thể chạy nhất quán giữa máy lập trình, môi trường kiểm thử và server production. Tiểu luận này trình bày ba thành phần cốt lõi gồm Dockerfile, Docker image và Docker container; sau đó áp dụng vào project TaskFlow, một ứng dụng quản lý công việc xây dựng bằng React, Vite, Express và MongoDB. Phần thực hiện tập trung vào việc tạo Dockerfile, build image và chạy web server trong container.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+\section{Giới thiệu}
+
+\subsection{Bối cảnh triển khai ứng dụng Cloud}
+Một ứng dụng web hiện đại thường không chỉ có mã nguồn. Nó còn phụ thuộc vào phiên bản Node.js, thư viện npm, biến môi trường, cổng mạng, file build tĩnh, cấu hình kết nối database và cách khởi động server. Nếu triển khai thủ công lên từng máy chủ, lập trình viên dễ gặp các lỗi như ``máy em chạy được nhưng server không chạy'', khác phiên bản dependency, thiếu biến môi trường hoặc build frontend không đúng cách.
+
+Trong môi trường Cloud, bài toán này càng rõ hơn vì ứng dụng có thể được chạy trên nhiều máy ảo, nhiều instance, hoặc các dịch vụ orchestration như Docker Compose, Kubernetes, Amazon ECS, Google Cloud Run hay Azure Container Apps. Docker giải quyết vấn đề bằng cách chuẩn hóa môi trường chạy ứng dụng thành image và container.
+
+\subsection{Project được phân tích}
+Project hiện tại là TaskFlow, một ứng dụng quản lý công việc theo phong cách Todoist. Cấu trúc kỹ thuật chính gồm:
+
+\begin{itemize}[leftmargin=2em]
+  \item Frontend: React 18, Vite, CSS thuần, lucide-react.
+  \item Backend: Express 5 chạy trên Node.js, cung cấp REST API.
+  \item Database: MongoDB thông qua Mongoose.
+  \item Dev workflow: \code{npm run dev} chạy đồng thời client và server.
+  \item Production workflow: \code{npm run build} tạo thư mục \code{dist}, sau đó Express vừa phục vụ API vừa serve frontend tĩnh.
+\end{itemize}
+
+Trong project, file \code{server/index.js} kiểm tra \code{NODE_ENV=production} và sự tồn tại của thư mục \code{dist}. Nếu đủ điều kiện, server sẽ phục vụ frontend bằng \code{express.static(distPath)} và fallback các route không phải API về \code{index.html}. Đây là mô hình phù hợp để đóng gói cả frontend và backend vào một Docker image duy nhất.
+
+\section{Cơ sở lý thuyết}
+
+\subsection{Dockerfile}
+Dockerfile là file mô tả cách tạo ra Docker image. Nó giống một bản công thức triển khai, trong đó mỗi instruction quy định một bước như chọn base image, copy mã nguồn, cài dependency, build ứng dụng, khai báo port, healthcheck và lệnh chạy.
+
+Các instruction phổ biến:
+
+\begin{longtable}{>{\raggedright\arraybackslash}p{3cm}>{\raggedright\arraybackslash}p{10cm}}
+\toprule
+\textbf{Instruction} & \textbf{Ý nghĩa} \\
+\midrule
+\code{FROM} & Chọn image nền, ví dụ \code{node:20-alpine}. \\
+\code{WORKDIR} & Thiết lập thư mục làm việc bên trong image. \\
+\code{COPY} & Copy file từ project vào image. \\
+\code{RUN} & Chạy lệnh trong quá trình build image, ví dụ \code{npm ci}. \\
+\code{ENV} & Khai báo biến môi trường mặc định. \\
+\code{EXPOSE} & Ghi chú port mà container dự kiến lắng nghe. \\
+\code{HEALTHCHECK} & Khai báo cách Docker kiểm tra tình trạng container. \\
+\code{CMD} & Lệnh mặc định khi container chạy. \\
+\bottomrule
+\end{longtable}
+
+Trong triển khai Cloud, Dockerfile nên được viết sao cho image nhỏ, build nhanh, ít chứa dependency thừa và rõ ràng giữa giai đoạn build với giai đoạn runtime.
+
+\subsection{Docker image}
+Docker image là kết quả sau khi build Dockerfile. Image là một gói bất biến, chứa filesystem, dependency và metadata cần để chạy ứng dụng. Có thể xem image như một bản phát hành của ứng dụng.
+
+Đặc điểm quan trọng:
+
+\begin{itemize}[leftmargin=2em]
+  \item Image được build một lần và có thể chạy nhiều lần ở nhiều môi trường.
+  \item Image thường được gắn tag, ví dụ \code{taskflow:1.0.0} hoặc \code{taskflow:latest}.
+  \item Image có nhiều layer. Docker tận dụng cache layer để build nhanh hơn nếu các bước trước không thay đổi.
+  \item Image có thể được push lên registry như Docker Hub, GitHub Container Registry, AWS ECR hoặc Google Artifact Registry.
+\end{itemize}
+
+Với project TaskFlow, image production cần chứa:
+
+\begin{itemize}[leftmargin=2em]
+  \item Node.js runtime.
+  \item Mã backend trong thư mục \code{server}.
+  \item File frontend đã build trong thư mục \code{dist}.
+  \item Dependency production của Express, Mongoose, JWT, bcryptjs.
+  \item Lệnh khởi động \code{npm start}.
+\end{itemize}
+
+\subsection{Docker container}
+Docker container là một instance đang chạy của Docker image. Nếu image là bản thiết kế thì container là quá trình thực thi thật. Container có filesystem riêng, process riêng, network riêng ở mức cô lập tương đối và có thể nhận cấu hình qua biến môi trường.
+
+Trong project TaskFlow, container chạy command:
+
+\begin{lstlisting}[style=projectcode]
+npm start
+\end{lstlisting}
+
+Lệnh này tương ứng với script trong \code{package.json}:
+
+\begin{lstlisting}[style=projectcode]
+"start": "node server/index.js"
+\end{lstlisting}
+
+Khi container chạy, Express server lắng nghe trên port \code{5050}, cung cấp các endpoint như \code{/api/health}, \code{/api/auth}, \code{/api/tasks}, \code{/api/projects}, đồng thời phục vụ frontend React đã build.
+
+\section{Phân tích Dockerfile của project}
+
+\subsection{Dockerfile hiện tại}
+Project đã có Dockerfile theo mô hình multi-stage:
+
+\begin{lstlisting}[style=projectcode,language=Dockerfile,caption={Dockerfile của project TaskFlow}]
+# Stage 1: build React frontend
+FROM node:20-alpine AS builder
+
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+RUN npm ci
+
+COPY index.html vite.config.js ./
+COPY public ./public
+COPY src ./src
+
+RUN npm run build
+
+# Stage 2: production runtime
+FROM node:20-alpine AS runner
+
+WORKDIR /app
+
+ENV NODE_ENV=production
+
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+
+COPY server ./server
+COPY --from=builder /app/dist ./dist
+
+EXPOSE 5050
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 5050) + '/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+
+CMD ["npm", "start"]
+\end{lstlisting}
+
+\subsection{Stage 1: build React frontend}
+Stage đầu tiên có tên \code{builder}. Nhiệm vụ của stage này là tạo frontend production trong thư mục \code{dist}.
+
+\subsubsection{Chọn base image}
+\begin{lstlisting}[style=projectcode,language=Dockerfile]
+FROM node:20-alpine AS builder
+\end{lstlisting}
+
+\code{node:20-alpine} là image Node.js dựa trên Alpine Linux. Ưu điểm là kích thước nhỏ, phù hợp để build và deploy Cloud. Node 20 đủ mới cho Vite và các dependency hiện tại.
+
+\subsubsection{Tối ưu cache dependency}
+\begin{lstlisting}[style=projectcode,language=Dockerfile]
+COPY package.json package-lock.json ./
+RUN npm ci
+\end{lstlisting}
+
+Dockerfile copy \code{package.json} và \code{package-lock.json} trước, sau đó chạy \code{npm ci}. Cách này tốt hơn copy toàn bộ source ngay từ đầu, vì Docker có thể cache layer cài dependency. Khi chỉ thay đổi code React mà không đổi dependency, layer \code{npm ci} có thể được tái sử dụng.
+
+\code{npm ci} cũng phù hợp với môi trường build tự động vì nó cài đúng theo lockfile, giúp build lặp lại ổn định hơn \code{npm install}.
+
+\subsubsection{Build frontend}
+\begin{lstlisting}[style=projectcode,language=Dockerfile]
+COPY index.html vite.config.js ./
+COPY public ./public
+COPY src ./src
+
+RUN npm run build
+\end{lstlisting}
+
+Sau khi dependency đã cài xong, Dockerfile copy các thành phần cần để build frontend: \code{index.html}, \code{vite.config.js}, \code{public} và \code{src}. Lệnh \code{npm run build} gọi \code{vite build}, tạo thư mục \code{dist}.
+
+Điểm đáng chú ý là stage build không copy thư mục \code{server}. Điều này hợp lý vì frontend build không cần mã backend.
+
+\subsection{Stage 2: production runtime}
+Stage thứ hai có tên \code{runner}. Nhiệm vụ của stage này là tạo image cuối cùng để chạy production.
+
+\subsubsection{Tách runtime khỏi build tool}
+\begin{lstlisting}[style=projectcode,language=Dockerfile]
+FROM node:20-alpine AS runner
+\end{lstlisting}
+
+Việc tách stage giúp image cuối cùng không cần giữ toàn bộ source frontend, dev dependency hoặc cache build. Image production gọn hơn và giảm bề mặt tấn công.
+
+\subsubsection{Thiết lập production mode}
+\begin{lstlisting}[style=projectcode,language=Dockerfile]
+ENV NODE_ENV=production
+\end{lstlisting}
+
+Biến \code{NODE_ENV=production} rất quan trọng với project này. Trong \code{server/index.js}, server chỉ serve frontend nếu \code{NODE_ENV === "production"} và thư mục \code{dist} tồn tại. Nhờ vậy container production chạy cùng lúc API và frontend.
+
+\subsubsection{Cài dependency production}
+\begin{lstlisting}[style=projectcode,language=Dockerfile]
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+\end{lstlisting}
+
+Ở runtime, Dockerfile chỉ cài dependency production bằng \code{npm ci --omit=dev}. Các package như Vite, nodemon, concurrently không cần trong container production nên được loại bỏ. Đây là một quyết định đúng vì:
+
+\begin{itemize}[leftmargin=2em]
+  \item Giảm kích thước image.
+  \item Giảm thời gian kéo image trên Cloud.
+  \item Giảm dependency không cần thiết trong production.
+\end{itemize}
+
+\subsubsection{Copy server và dist}
+\begin{lstlisting}[style=projectcode,language=Dockerfile]
+COPY server ./server
+COPY --from=builder /app/dist ./dist
+\end{lstlisting}
+
+Image runtime chỉ cần backend và frontend đã build. Dòng \code{COPY --from=builder} lấy kết quả build từ stage trước mà không đưa toàn bộ môi trường build vào image cuối.
+
+\subsubsection{Port và healthcheck}
+\begin{lstlisting}[style=projectcode,language=Dockerfile]
+EXPOSE 5050
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 5050) + '/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+\end{lstlisting}
+
+\code{EXPOSE 5050} cho biết ứng dụng lắng nghe ở port \code{5050}. Healthcheck gọi \code{/api/health}; endpoint này trả về \code{ok: true} và trạng thái kết nối MongoDB. Trong Cloud, healthcheck giúp nền tảng triển khai biết container còn sống hay không.
+
+\subsubsection{Lệnh khởi động}
+\begin{lstlisting}[style=projectcode,language=Dockerfile]
+CMD ["npm", "start"]
+\end{lstlisting}
+
+Khi container chạy, Docker gọi \code{npm start}, tương ứng \code{node server/index.js}. Server bind địa chỉ \code{0.0.0.0}, nhờ đó request từ bên ngoài container có thể đi vào thông qua port mapping.
+
+\section{Phân tích Docker image}
+
+\subsection{Image tạo ra từ Dockerfile}
+Khi chạy lệnh build, Docker đọc Dockerfile và tạo image:
+
+\begin{lstlisting}[style=projectcode]
+docker build -t taskflow-cloud:1.0 .
+\end{lstlisting}
+
+Image \code{taskflow-cloud:1.0} là bản đóng gói production của project. Nó không phải chỉ là source code, mà là toàn bộ môi trường chạy gồm Node.js, dependency production, server Express và file build React.
+
+\subsection{Các layer quan trọng}
+Image được tạo bởi nhiều layer. Với Dockerfile hiện tại, các layer đáng chú ý gồm:
+
+\begin{itemize}[leftmargin=2em]
+  \item Layer base image \code{node:20-alpine}.
+  \item Layer copy \code{package.json} và \code{package-lock.json}.
+  \item Layer cài dependency bằng \code{npm ci}.
+  \item Layer copy mã nguồn frontend và build \code{dist}.
+  \item Layer runtime cài dependency production.
+  \item Layer copy \code{server} và \code{dist}.
+\end{itemize}
+
+Cách chia layer hiện tại hỗ trợ cache tốt. Khi chỉ sửa \code{src}, Docker có thể giữ cache dependency. Khi sửa \code{package-lock.json}, Docker sẽ cài lại dependency để đảm bảo đúng phiên bản.
+
+\subsection{Lưu ý về kích thước và bảo mật image}
+Image hiện tại đã tương đối tốt vì dùng Alpine và multi-stage. Tuy nhiên, để triển khai Cloud chuyên nghiệp hơn, có thể cải thiện thêm:
+
+\begin{itemize}[leftmargin=2em]
+  \item Thêm file \code{.dockerignore} để loại \code{node_modules}, \code{dist}, log, file môi trường và file tạm khỏi build context.
+  \item Chạy container bằng non-root user thay vì user mặc định.
+  \item Pin phiên bản image base cụ thể hơn nếu yêu cầu tái lập tuyệt đối.
+  \item Quét lỗ hổng image bằng công cụ như Docker Scout, Trivy hoặc Snyk.
+\end{itemize}
+
+\section{Phân tích Docker container}
+
+\subsection{Container khi chạy project}
+Sau khi image được build, có thể chạy container bằng lệnh:
+
+\begin{lstlisting}[style=projectcode]
+docker run --name taskflow-app \
+  --env-file .env \
+  -p 5050:5050 \
+  taskflow-cloud:1.0
+\end{lstlisting}
+
+Trong lệnh trên:
+
+\begin{itemize}[leftmargin=2em]
+  \item \code{--name taskflow-app}: đặt tên container.
+  \item \code{--env-file .env}: truyền biến môi trường như \code{MONGODB_URI}, \code{JWT_SECRET}, \code{PORT}.
+  \item \code{-p 5050:5050}: map port máy host sang port container.
+  \item \code{taskflow-cloud:1.0}: image dùng để tạo container.
+\end{itemize}
+
+\subsection{Luồng request trong container}
+Khi người dùng truy cập \code{http://localhost:5050}, request đi vào container và được Express xử lý:
+
+\begin{enumerate}[leftmargin=2em]
+  \item Nếu URL bắt đầu bằng \code{/api}, Express chuyển request đến router tương ứng.
+  \item Nếu URL không phải API, Express phục vụ file frontend trong \code{dist}.
+  \item Nếu frontend route không trỏ đến file tĩnh cụ thể, Express trả về \code{dist/index.html}.
+\end{enumerate}
+
+Nhờ cơ chế này, một container duy nhất có thể chạy cả web app React và API server.
+
+\subsection{Biến môi trường trong container}
+Project phụ thuộc vào các biến môi trường quan trọng:
+
+\begin{longtable}{>{\raggedright\arraybackslash}p{3.5cm}>{\raggedright\arraybackslash}p{9.5cm}}
+\toprule
+\textbf{Biến} & \textbf{Vai trò} \\
+\midrule
+\code{MONGODB_URI} & Chuỗi kết nối MongoDB Atlas hoặc MongoDB local. \\
+\code{JWT_SECRET} & Khóa ký JWT cho đăng nhập và phân quyền API. \\
+\code{PORT} & Port server Express lắng nghe, mặc định là \code{5050}. \\
+\code{NODE_ENV} & Chế độ chạy; trong container production được đặt là \code{production}. \\
+\bottomrule
+\end{longtable}
+
+Trong Cloud, không nên bake secret trực tiếp vào Docker image. Secret phải được truyền qua biến môi trường, secret manager hoặc cấu hình của nền tảng deploy.
+
+\section{Thực hiện trên project TaskFlow}
+
+\subsection{Bước 1: Tạo Dockerfile}
+Project đã có Dockerfile ở thư mục gốc. Nếu viết lại từ đầu, có thể tạo theo mẫu sau, chính là hướng đang được project áp dụng:
+
+\begin{lstlisting}[style=projectcode,language=Dockerfile]
+FROM node:20-alpine AS builder
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY index.html vite.config.js ./
+COPY public ./public
+COPY src ./src
+RUN npm run build
+
+FROM node:20-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+COPY server ./server
+COPY --from=builder /app/dist ./dist
+EXPOSE 5050
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 5050) + '/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+CMD ["npm", "start"]
+\end{lstlisting}
+
+Điểm quan trọng là Dockerfile không chạy \code{npm run dev}. Lệnh dev chỉ dành cho môi trường phát triển, vì nó chạy Vite dev server và nodemon. Production container phải chạy \code{npm start}.
+
+\subsection{Bước 2: Chuẩn bị file môi trường}
+Trước khi chạy container, cần có file \code{.env}. Nội dung tối thiểu:
+
+\begin{lstlisting}[style=projectcode]
+MONGODB_URI=mongodb+srv://<user>:<password>@<cluster>.mongodb.net/taskflow
+JWT_SECRET=mot_chuoi_bi_mat_du_dai_it_nhat_32_ky_tu
+PORT=5050
+\end{lstlisting}
+
+Nếu dùng MongoDB local trong Docker Compose, có thể đặt:
+
+\begin{lstlisting}[style=projectcode]
+MONGODB_URI=mongodb://mongo:27017/taskflow
+JWT_SECRET=mot_chuoi_bi_mat_du_dai_it_nhat_32_ky_tu
+PORT=5050
+\end{lstlisting}
+
+\subsection{Bước 3: Build Docker image}
+Chạy lệnh:
+
+\begin{lstlisting}[style=projectcode]
+docker build -t taskflow-cloud:1.0 .
+\end{lstlisting}
+
+Quá trình build diễn ra như sau:
+
+\begin{enumerate}[leftmargin=2em]
+  \item Docker kéo image nền \code{node:20-alpine}.
+  \item Cài toàn bộ dependency để build frontend.
+  \item Chạy \code{vite build} để tạo \code{dist}.
+  \item Tạo runtime image mới.
+  \item Cài dependency production.
+  \item Copy server và \code{dist} vào image cuối.
+\end{enumerate}
+
+Sau khi build xong, kiểm tra image:
+
+\begin{lstlisting}[style=projectcode]
+docker images | grep taskflow-cloud
+\end{lstlisting}
+
+\subsection{Bước 4: Chạy web server bằng Docker}
+Chạy container:
+
+\begin{lstlisting}[style=projectcode]
+docker run --rm --name taskflow-app \
+  --env-file .env \
+  -p 5050:5050 \
+  taskflow-cloud:1.0
+\end{lstlisting}
+
+Sau đó mở trình duyệt:
+
+\begin{lstlisting}[style=projectcode]
+http://localhost:5050
+\end{lstlisting}
+
+Kiểm tra API health:
+
+\begin{lstlisting}[style=projectcode]
+curl http://localhost:5050/api/health
+\end{lstlisting}
+
+Kết quả kỳ vọng:
+
+\begin{lstlisting}[style=projectcode]
+{
+  "ok": true,
+  "mongoState": 1
+}
+\end{lstlisting}
+
+\code{mongoState} bằng \code{1} nghĩa là đã kết nối MongoDB. Nếu chưa cấu hình \code{MONGODB_URI}, server vẫn chạy nhưng các route cần database sẽ trả lỗi hoặc không hoạt động đầy đủ.
+
+\subsection{Bước 5: Chạy bằng Docker Compose}
+Project có \code{docker-compose.yml}. Nội dung chính:
+
+\begin{lstlisting}[style=projectcode,language=yaml,caption={docker-compose.yml của project}]
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "${PORT:-5050}:5050"
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: 5050
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:5050/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  mongo:
+    image: mongo:7-jammy
+    profiles: ["local-db"]
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+volumes:
+  mongo_data:
+\end{lstlisting}
+
+Chạy app với MongoDB Atlas:
+
+\begin{lstlisting}[style=projectcode]
+docker compose up --build
+\end{lstlisting}
+
+Chạy app kèm MongoDB local:
+
+\begin{lstlisting}[style=projectcode]
+docker compose --profile local-db up --build
+\end{lstlisting}
+
+\subsection{Giải thích Docker Compose trong project}
+\code{docker-compose.yml} giúp gom cấu hình chạy container vào một file. Service \code{app} build từ Dockerfile hiện tại và expose port \code{5050}. Service \code{mongo} được đặt trong profile \code{local-db}, nghĩa là chỉ chạy khi chủ động bật profile. Đây là cách thiết kế tốt vì:
+
+\begin{itemize}[leftmargin=2em]
+  \item Khi deploy Cloud với MongoDB Atlas, không cần chạy MongoDB local.
+  \item Khi dev hoặc demo offline, có thể bật MongoDB local nhanh.
+  \item Dữ liệu MongoDB local được giữ trong volume \code{mongo_data}, tránh mất dữ liệu khi container restart.
+\end{itemize}
+
+\section{Đánh giá kiến trúc Docker của project}
+
+\subsection{Ưu điểm}
+\begin{itemize}[leftmargin=2em]
+  \item \textbf{Multi-stage build}: tách rõ build frontend và runtime production.
+  \item \textbf{Image gọn hơn}: runtime chỉ cài dependency production.
+  \item \textbf{Một container phục vụ cả frontend và API}: đơn giản cho triển khai demo, VPS hoặc Cloud Run.
+  \item \textbf{Có healthcheck}: thuận lợi cho giám sát và restart tự động.
+  \item \textbf{Dùng biến môi trường}: không hard-code MongoDB URI hay JWT secret vào image.
+  \item \textbf{Docker Compose có profile database}: linh hoạt giữa MongoDB Atlas và MongoDB local.
+\end{itemize}
+
+\subsection{Hạn chế và rủi ro}
+\begin{itemize}[leftmargin=2em]
+  \item Chưa thấy file \code{.dockerignore}; build context có thể vô tình gửi file không cần thiết vào Docker daemon.
+  \item Container runtime có thể vẫn chạy bằng user root mặc định của image.
+  \item Healthcheck hiện chỉ kiểm tra server trả lời, chưa phân biệt rõ API sống nhưng database lỗi.
+  \item Nếu triển khai lớn, việc gộp frontend và backend trong một container có thể kém linh hoạt hơn tách riêng static hosting và API service.
+  \item Cần đảm bảo \code{JWT_SECRET} đủ mạnh trong môi trường production.
+\end{itemize}
+
+\subsection{Đề xuất cải thiện Dockerfile}
+Có thể bổ sung \code{.dockerignore}:
+
+\begin{lstlisting}[style=projectcode]
+node_modules
+dist
+.env
+.git
+*.log
+doc
+\end{lstlisting}
+
+Có thể cân nhắc chạy bằng non-root user trong Dockerfile:
+
+\begin{lstlisting}[style=projectcode,language=Dockerfile]
+RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+USER appuser
+\end{lstlisting}
+
+Tuy nhiên khi thêm \code{USER}, cần kiểm tra quyền đọc thư mục \code{/app}, quyền chạy \code{node_modules} và khả năng healthcheck hoạt động.
+
+\section{Liên hệ triển khai Cloud}
+
+\subsection{Triển khai trên VPS hoặc máy ảo Cloud}
+Với VPS, quy trình đơn giản:
+
+\begin{enumerate}[leftmargin=2em]
+  \item Cài Docker và Docker Compose.
+  \item Clone project lên server.
+  \item Tạo file \code{.env}.
+  \item Chạy \code{docker compose up -d --build}.
+  \item Cấu hình reverse proxy như Nginx hoặc Caddy nếu cần domain và HTTPS.
+\end{enumerate}
+
+\subsection{Triển khai trên container platform}
+Nếu triển khai lên Cloud Run, ECS hoặc Kubernetes, quy trình thường là:
+
+\begin{enumerate}[leftmargin=2em]
+  \item Build image.
+  \item Push image lên registry.
+  \item Tạo service dùng image đó.
+  \item Cấu hình biến môi trường.
+  \item Mở port \code{5050}.
+  \item Gắn healthcheck vào endpoint \code{/api/health}.
+\end{enumerate}
+
+Ví dụ tag và push image:
+
+\begin{lstlisting}[style=projectcode]
+docker tag taskflow-cloud:1.0 registry.example.com/taskflow-cloud:1.0
+docker push registry.example.com/taskflow-cloud:1.0
+\end{lstlisting}
+
+\section{Kết luận}
+Docker giúp quá trình triển khai ứng dụng Cloud trở nên nhất quán, dễ lặp lại và dễ tự động hóa. Với project TaskFlow, Dockerfile hiện tại đã áp dụng đúng hướng multi-stage: stage đầu build React frontend, stage sau chạy Express production server và phục vụ cả API lẫn frontend tĩnh. Docker image tạo ra là một gói triển khai đầy đủ, còn Docker container là instance chạy thật của ứng dụng.
+
+Phần thực hiện cho thấy chỉ cần chuẩn bị Dockerfile, file môi trường, build image và chạy container là có thể đưa web server lên hoạt động. Docker Compose tiếp tục đơn giản hóa quy trình bằng cách gom cấu hình app, port, env file, restart policy, healthcheck và MongoDB local vào một file duy nhất.
+
+Nhìn chung, project đã có nền tảng Docker tốt cho triển khai Cloud. Các cải thiện nên làm tiếp là thêm \code{.dockerignore}, chạy container bằng user không phải root, quản lý secret bằng cơ chế của nền tảng Cloud và cân nhắc tách frontend/backend khi quy mô hệ thống lớn hơn.
+
+\end{document}

@@ -19,7 +19,6 @@ function normalizeLanguage(language) {
 const TAB_LABEL_KEYS = {
   account: "tabAccount",
   general: "tabGeneral",
-  subscription: "tabSubscription",
   theme: "tabTheme",
   sidebar: "tabSidebar",
   quickAdd: "tabQuickAdd",
@@ -31,7 +30,6 @@ const TAB_LABEL_KEYS = {
   calendars: "tabCalendars",
   wsGeneral: "tabWsGeneral",
   wsPeople: "tabWsPeople",
-  wsSubscription: "tabWsSubscription",
 };
 
 const DAY_KEY_MAP = {
@@ -60,7 +58,6 @@ const I18N = {
 
     tabAccount: "Account",
     tabGeneral: "General",
-    tabSubscription: "Subscription",
     tabTheme: "Theme",
     tabSidebar: "Sidebar",
     tabQuickAdd: "Quick Add",
@@ -72,7 +69,6 @@ const I18N = {
     tabCalendars: "Calendars",
     tabWsGeneral: "General",
     tabWsPeople: "People",
-    tabWsSubscription: "Subscription",
 
     accountIntro: "Manage your profile and sign-in credentials. Changes apply immediately after you click Update.",
     fullName: "Full name",
@@ -99,15 +95,6 @@ const I18N = {
     viewInbox: "Inbox",
     viewToday: "Today",
     viewUpcoming: "Upcoming",
-
-    subscriptionIntro: "Your current plan and billing details.",
-    planPrefix: "Plan",
-    planFree: "Free",
-    planPro: "Pro",
-    planProDesc: "Unlimited projects, reminders, and team features.",
-    planFreeDesc: "Core task management with up to 5 active projects.",
-    upgradeToPro: "Upgrade to Pro",
-    upgradeSoon: "Upgrade coming soon",
 
     themeIntro: "Choose how TaskFlow looks on your device.",
     theme: "Theme",
@@ -201,12 +188,6 @@ const I18N = {
     remove: "Remove",
     noPendingInvites: "No pending invites yet.",
 
-    workspaceSubscriptionIntro: "Team workspace billing and plan details.",
-    teamFreeName: "Team Free",
-    teamFreeDesc: "Up to 5 members, shared projects, and basic collaboration.",
-    currentPlan: "Current plan",
-    teamProName: "Team Pro",
-
     dayMon: "Mon",
     dayTue: "Tue",
     dayWed: "Wed",
@@ -230,7 +211,6 @@ const I18N = {
 
     tabAccount: "Tài khoản",
     tabGeneral: "Chung",
-    tabSubscription: "Gói dịch vụ",
     tabTheme: "Giao diện",
     tabSidebar: "Thanh bên",
     tabQuickAdd: "Thêm nhanh",
@@ -242,7 +222,6 @@ const I18N = {
     tabCalendars: "Lịch",
     tabWsGeneral: "Chung",
     tabWsPeople: "Thành viên",
-    tabWsSubscription: "Gói dịch vụ",
 
     accountIntro: "Quản lý hồ sơ và thông tin đăng nhập. Thay đổi sẽ được áp dụng ngay sau khi bạn bấm Cập nhật.",
     fullName: "Họ và tên",
@@ -269,15 +248,6 @@ const I18N = {
     viewInbox: "Hộp thư đến",
     viewToday: "Hôm nay",
     viewUpcoming: "Sắp tới",
-
-    subscriptionIntro: "Gói hiện tại và thông tin thanh toán của bạn.",
-    planPrefix: "Gói",
-    planFree: "Miễn phí",
-    planPro: "Pro",
-    planProDesc: "Không giới hạn dự án, nhắc việc và tính năng nhóm.",
-    planFreeDesc: "Quản lý công việc cơ bản với tối đa 5 dự án đang hoạt động.",
-    upgradeToPro: "Nâng cấp lên Pro",
-    upgradeSoon: "Tính năng nâng cấp sắp ra mắt",
 
     themeIntro: "Chọn giao diện TaskFlow trên thiết bị của bạn.",
     theme: "Giao diện",
@@ -371,12 +341,6 @@ const I18N = {
     remove: "Xóa",
     noPendingInvites: "Chưa có lời mời nào đang chờ.",
 
-    workspaceSubscriptionIntro: "Thông tin gói và thanh toán của không gian làm việc nhóm.",
-    teamFreeName: "Nhóm miễn phí",
-    teamFreeDesc: "Tối đa 5 thành viên, dự án chia sẻ và cộng tác cơ bản.",
-    currentPlan: "Gói hiện tại",
-    teamProName: "Nhóm Pro",
-
     dayMon: "T2",
     dayTue: "T3",
     dayWed: "T4",
@@ -439,15 +403,6 @@ const I18N = {
     viewInbox: "Boite de reception",
     viewToday: "Aujourd'hui",
     viewUpcoming: "A venir",
-
-    subscriptionIntro: "Votre plan actuel et les informations de facturation.",
-    planPrefix: "Plan",
-    planFree: "Gratuit",
-    planPro: "Pro",
-    planProDesc: "Projets illimites, rappels et fonctionnalites d'equipe.",
-    planFreeDesc: "Gestion des taches de base avec jusqu'a 5 projets actifs.",
-    upgradeToPro: "Passer a Pro",
-    upgradeSoon: "Mise a niveau bientot disponible",
 
     themeIntro: "Choisissez l'apparence de TaskFlow sur votre appareil.",
     theme: "Theme",
@@ -541,12 +496,6 @@ const I18N = {
     remove: "Supprimer",
     noPendingInvites: "Aucune invitation en attente.",
 
-    workspaceSubscriptionIntro: "Details de facturation et plan d'equipe.",
-    teamFreeName: "Equipe Gratuit",
-    teamFreeDesc: "Jusqu'a 5 membres, projets partages et collaboration de base.",
-    currentPlan: "Plan actuel",
-    teamProName: "Equipe Pro",
-
     dayMon: "Lun",
     dayTue: "Mar",
     dayWed: "Mer",
@@ -609,15 +558,6 @@ const I18N = {
     viewInbox: "Posteingang",
     viewToday: "Heute",
     viewUpcoming: "Demnachst",
-
-    subscriptionIntro: "Ihr aktueller Plan und Rechnungsdetails.",
-    planPrefix: "Plan",
-    planFree: "Kostenlos",
-    planPro: "Pro",
-    planProDesc: "Unbegrenzte Projekte, Erinnerungen und Teamfunktionen.",
-    planFreeDesc: "Basis-Aufgabenverwaltung mit bis zu 5 aktiven Projekten.",
-    upgradeToPro: "Auf Pro upgraden",
-    upgradeSoon: "Upgrade bald verfugbar",
 
     themeIntro: "Wahlen Sie, wie TaskFlow auf Ihrem Gerat aussieht.",
     theme: "Design",
@@ -710,12 +650,6 @@ const I18N = {
     invite: "Einladen",
     remove: "Entfernen",
     noPendingInvites: "Keine ausstehenden Einladungen.",
-
-    workspaceSubscriptionIntro: "Team-Abrechnung und Plan-Details.",
-    teamFreeName: "Team Kostenlos",
-    teamFreeDesc: "Bis zu 5 Mitglieder, gemeinsame Projekte und Basis-Kollaboration.",
-    currentPlan: "Aktueller Plan",
-    teamProName: "Team Pro",
 
     dayMon: "Mo",
     dayTue: "Di",
@@ -868,29 +802,6 @@ function PanelGeneral({ s, patch, t }) {
           ]}
         />
       </div>
-    </>
-  );
-}
-
-function PanelSubscription({ s, t }) {
-  const planLabel = s.plan === "pro" ? t("planPro") : t("planFree");
-  return (
-    <>
-      <p className="settings-intro">{t("subscriptionIntro")}</p>
-      <div className="settings-plan-card">
-        <div>
-          <p className="settings-plan-name">{t("planPrefix")} {planLabel}</p>
-          <p className="settings-field-desc">
-            {s.plan === "pro" ? t("planProDesc") : t("planFreeDesc")}
-          </p>
-        </div>
-        <span className="settings-plan-badge">{planLabel}</span>
-      </div>
-      {s.plan !== "pro" && (
-        <button className="settings-inline-cta" type="button" disabled title={t("upgradeSoon")}>
-          {t("upgradeToPro")}
-        </button>
-      )}
     </>
   );
 }
@@ -1207,24 +1118,6 @@ function PanelWorkspacePeople({ s, patch, inviteEmail, setInviteEmail, t }) {
   );
 }
 
-function PanelWorkspaceSubscription({ s, t }) {
-  return (
-    <>
-      <p className="settings-intro">{t("workspaceSubscriptionIntro")}</p>
-      <div className="settings-plan-card">
-        <div>
-          <p className="settings-plan-name">{t("teamFreeName")}</p>
-          <p className="settings-field-desc">{t("teamFreeDesc")}</p>
-        </div>
-        <span className="settings-plan-badge">{t("planFree")}</span>
-      </div>
-      <p className="settings-field-desc">
-        {t("currentPlan")}: <strong>{s.plan === "team_pro" ? t("teamProName") : t("teamFreeName")}</strong>
-      </p>
-    </>
-  );
-}
-
 export default function SettingsModal({
   isOpen,
   activeTab,
@@ -1345,8 +1238,6 @@ export default function SettingsModal({
         return <PanelAccount account={accountDraft} onAccountChange={setAccountDraft} t={t} />;
       case "general":
         return <PanelGeneral s={draft.general} patch={(p) => patchSection("general", p)} t={t} />;
-      case "subscription":
-        return <PanelSubscription s={draft.subscription} t={t} />;
       case "theme":
         return <PanelTheme s={draft.theme} patch={(p) => patchSection("theme", p)} t={t} />;
       case "sidebar":
@@ -1377,8 +1268,6 @@ export default function SettingsModal({
             t={t}
           />
         );
-      case "wsSubscription":
-        return <PanelWorkspaceSubscription s={draft.workspace} t={t} />;
       default:
         return <PanelProductivity s={draft.productivity} patch={(p) => patchSection("productivity", p)} t={t} />;
     }

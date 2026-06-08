@@ -9,6 +9,9 @@ import ViewTabs from "./components/layout/ViewTabs";
 import FolderModal from "./components/modals/FolderModal";
 import ProjectModal from "./components/modals/ProjectModal";
 import SettingsModal from "./components/modals/SettingsModal";
+import ShareProjectModal from "./components/modals/ShareProjectModal";
+import InsightsPanel from "./components/insights/InsightsPanel";
+import AllTasksView from "./components/views/AllTasksView";
 import BoardView from "./components/views/BoardView";
 import CalendarView from "./components/views/CalendarView";
 import CompletedView from "./components/views/CompletedView";
@@ -28,6 +31,7 @@ const VIEW_TITLES = {
   upcoming: "Sắp tới",
   filters: "Bộ lọc & Nhãn",
   completed: "Đã hoàn thành",
+  all: "Tất cả công việc",
 };
 
 export default function App() {
@@ -46,6 +50,7 @@ export default function App() {
 
   const [projectModal, setProjectModal] = useState({ open: false, type: "personal", folderId: null });
   const [folderModal, setFolderModal] = useState({ open: false, type: "personal" });
+  const [shareModalOpen, setShareModalOpen] = useState(false);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
 
   useEffect(() => {
@@ -68,7 +73,7 @@ export default function App() {
     isAuthenticated,
     { addToBottom: settings.quickAdd.addToBottom }
   );
-  const { projects, addProject, deleteProject } = useProjects(isAuthenticated);
+  const { projects, addProject, updateProject, deleteProject } = useProjects(isAuthenticated);
   const { folders, addFolder, deleteFolder } = useFolders(isAuthenticated);
 
   useEffect(() => {
@@ -110,13 +115,13 @@ export default function App() {
   }, [tasks, activeProjectId, activeProject]);
 
   const inboxCount = useMemo(
-    () => scopedTasks.filter((t) => !t.done && (t.project === "Inbox" || !t.project)).length,
-    [scopedTasks]
+    () => tasks.filter((t) => !t.done && (t.project === "Inbox" || !t.project)).length,
+    [tasks]
   );
 
   const todayCount = useMemo(
-    () => scopedTasks.filter((t) => !t.done && t.dueDate && isToday(t.dueDate)).length,
-    [scopedTasks]
+    () => tasks.filter((t) => !t.done && t.dueDate && isToday(t.dueDate)).length,
+    [tasks]
   );
 
   const handleAddTask = useCallback(async (taskData) => {
@@ -177,7 +182,7 @@ export default function App() {
   function handleProjectSelect(projectId) {
     if (!projectId || activeProjectId === projectId) {
       setActiveProjectId(null);
-      setActiveView("inbox");
+      setActiveView("all");
       setViewMode("list");
       return;
     }
@@ -188,6 +193,7 @@ export default function App() {
   }
 
   function handleNavChange(view) {
+    setActiveProjectId(null);
     setActiveView(view);
     if (view !== "inbox") setViewMode("list");
   }
@@ -208,6 +214,15 @@ export default function App() {
 
   async function handleAddFolder(data) {
     await addFolder(data);
+  }
+
+  function handleOpenShare() {
+    if (activeProject) {
+      setShareModalOpen(true);
+      return;
+    }
+    setActiveSettingTab("wsPeople");
+    setSettingsOpen(true);
   }
 
   if (!isAuthenticated) {
@@ -243,6 +258,20 @@ export default function App() {
     ? `${activeProject.name} · ${VIEW_TITLES[activeView] || "Hộp thư đến"}`
     : (VIEW_TITLES[activeView] || "Hộp thư đến");
 
+  function renderWithInsights(view) {
+    if (!showInsights) return view;
+    return (
+      <div className="content-insights-layout">
+        {view}
+        <InsightsPanel
+          tasks={scopedTasks}
+          activeProject={activeProject}
+          onClose={() => setShowInsights(false)}
+        />
+      </div>
+    );
+  }
+
   function renderView() {
     if (viewMode === "board") {
       return (
@@ -259,7 +288,7 @@ export default function App() {
       );
     }
     if (viewMode === "calendar") {
-      return (
+      return renderWithInsights(
         <CalendarView
           tasks={scopedTasks}
           onToggle={toggleTask}
@@ -273,9 +302,10 @@ export default function App() {
       );
     }
 
+    let view;
     switch (activeView) {
       case "inbox":
-        return (
+        view = (
           <InboxView
             {...taskProps}
             projectMode={Boolean(activeProject)}
@@ -283,19 +313,23 @@ export default function App() {
             projectId={activeProject?._id || ""}
           />
         );
-      case "today": return <TodayView {...taskProps} />;
+        break;
+      case "today": view = <TodayView {...taskProps} />; break;
       case "upcoming":
-        return (
+        view = (
           <UpcomingView
             {...taskProps}
             weekStartsOn={settings.calendars.weekStartsOn}
             showWeekends={settings.calendars.showWeekends}
           />
         );
-      case "filters": return <FiltersView {...taskProps} />;
-      case "completed": return <CompletedView {...taskProps} />;
-      default: return <InboxView {...taskProps} />;
+        break;
+      case "filters": view = <FiltersView {...taskProps} />; break;
+      case "completed": view = <CompletedView {...taskProps} />; break;
+      case "all": view = <AllTasksView {...taskProps} />; break;
+      default: view = <InboxView {...taskProps} />; break;
     }
+    return renderWithInsights(view);
   }
 
   return (
@@ -303,10 +337,13 @@ export default function App() {
       <Sidebar
         activeView={activeView}
         onNavChange={handleNavChange}
+        viewMode={viewMode}
+        onChangeView={setViewMode}
         inboxCount={settings.sidebar.showTaskCounts ? inboxCount : 0}
         todayCount={settings.sidebar.showTaskCounts ? todayCount : 0}
         user={user}
         onLogout={handleLogout}
+        tasks={tasks}
         projects={projects}
         folders={folders}
         workspaceName={settings.workspace.name}
@@ -317,13 +354,17 @@ export default function App() {
         activeProjectId={activeProjectId}
         onProjectSelect={handleProjectSelect}
         onAddTaskClick={() => setQuickAddOpen(true)}
+        onOpenSettingsTab={(tab) => {
+          setActiveSettingTab(tab);
+          setSettingsOpen(true);
+        }}
       />
 
       <main className="content">
         <TopBar
           title={currentTitle}
           showInsights={showInsights}
-          onOpenProjectModal={() => setProjectModal({ open: true, type: "personal", folderId: null })}
+          onOpenShare={handleOpenShare}
           onToggleInsights={() => setShowInsights((v) => !v)}
           onOpenSettings={() => setSettingsOpen(true)}
         />
@@ -359,6 +400,13 @@ export default function App() {
         onClose={() => setFolderModal((s) => ({ ...s, open: false }))}
         onAdd={handleAddFolder}
         defaultType={folderModal.type}
+      />
+
+      <ShareProjectModal
+        isOpen={shareModalOpen}
+        project={activeProject}
+        onClose={() => setShareModalOpen(false)}
+        onUpdate={updateProject}
       />
 
       {quickAddOpen && (

@@ -1,5 +1,6 @@
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Bell,
   Calendar,
   CheckCircle2,
@@ -11,13 +12,17 @@ import {
   Globe,
   HelpCircle,
   Inbox,
+  List,
   LayoutGrid,
   LogOut,
+  Palette,
   Plus,
+  Settings,
   Trash2,
   Users,
 } from "lucide-react";
 import Avatar from "../common/Avatar";
+import { formatDate, isPastDate, isToday } from "../../utils/dates";
 
 const NAV_ITEMS = [
   { id: "inbox",     label: "Hộp thư đến",     Icon: Inbox },
@@ -177,10 +182,13 @@ function ProjectSection({ label, Icon, projects, folders, activeProjectId, onPro
 export default function Sidebar({
   activeView,
   onNavChange,
+  viewMode = "list",
+  onChangeView,
   inboxCount,
   todayCount,
   user,
   onLogout,
+  tasks = [],
   projects = [],
   folders = [],
   onAddProjectClick,
@@ -191,9 +199,67 @@ export default function Sidebar({
   onProjectSelect,
   workspaceName,
   onAddTaskClick,
+  onOpenSettingsTab,
 }) {
+  const [openMenu, setOpenMenu] = useState(null);
+  const profileControlsRef = useRef(null);
   const countsMap = { inbox: inboxCount || 0, today: todayCount || 0 };
   const initial = user?.name?.[0]?.toUpperCase() || "U";
+
+  useEffect(() => {
+    function handlePointerDown(event) {
+      if (!profileControlsRef.current?.contains(event.target)) {
+        setOpenMenu(null);
+      }
+    }
+    document.addEventListener("mousedown", handlePointerDown);
+    return () => document.removeEventListener("mousedown", handlePointerDown);
+  }, []);
+
+  const notifications = useMemo(() => {
+    const activeTasks = tasks.filter((task) => !task.done);
+    const overdue = activeTasks
+      .filter((task) => task.dueDate && isPastDate(task.dueDate) && !isToday(task.dueDate))
+      .sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate));
+    const today = activeTasks
+      .filter((task) => task.dueDate && isToday(task.dueDate))
+      .sort((a, b) => (a.priority || 4) - (b.priority || 4));
+
+    return [
+      ...overdue.map((task) => ({ type: "overdue", task })),
+      ...today.map((task) => ({ type: "today", task })),
+    ].slice(0, 6);
+  }, [tasks]);
+
+  const notificationCount = notifications.length;
+  const layoutOptions = [
+    { id: "list", label: "Danh sách", Icon: List },
+    { id: "board", label: "Bảng", Icon: LayoutGrid },
+    { id: "calendar", label: "Lịch", Icon: Calendar },
+  ];
+
+  function toggleMenu(menu) {
+    setOpenMenu((current) => (current === menu ? null : menu));
+  }
+
+  function openSettingsTab(tab) {
+    onOpenSettingsTab?.(tab);
+    setOpenMenu(null);
+  }
+
+  function openNotificationTarget(type) {
+    if (type === "today") {
+      onNavChange?.("today");
+    } else {
+      onProjectSelect?.(null);
+    }
+    setOpenMenu(null);
+  }
+
+  function changeLayout(nextViewMode) {
+    onChangeView?.(nextViewMode);
+    setOpenMenu(null);
+  }
 
   const personalProjects = projects.filter((p) => p.type === "team" ? false : true).filter((p) => !p.folderId || folders.some((f) => f._id === (p.folderId?._id || p.folderId) && f.type === "personal"));
   const teamProjects = projects.filter((p) => p.type === "team").filter((p) => !p.folderId || folders.some((f) => f._id === (p.folderId?._id || p.folderId) && f.type === "team"));
@@ -204,18 +270,35 @@ export default function Sidebar({
   return (
     <aside className="sidebar">
       {/* Profile row */}
-      <div className="profile-row">
-        <button className="profile-btn" type="button">
+      <div className="profile-row" ref={profileControlsRef}>
+        <button
+          className={`profile-btn ${openMenu === "profile" ? "profile-btn-active" : ""}`}
+          type="button"
+          aria-expanded={openMenu === "profile"}
+          onClick={() => toggleMenu("profile")}
+        >
           <Avatar initial={initial} color="#58bbb3" size={30} />
           <span className="profile-name">{user?.name || "Người dùng"}</span>
           <ChevronDown size={14} className="profile-chevron" />
         </button>
         <div className="profile-actions">
-          <button className="icon-btn notif-btn" type="button" aria-label="Thông báo">
+          <button
+            className={`icon-btn notif-btn ${openMenu === "notifications" ? "icon-btn-active" : ""}`}
+            type="button"
+            aria-label="Thông báo"
+            aria-expanded={openMenu === "notifications"}
+            onClick={() => toggleMenu("notifications")}
+          >
             <Bell size={16} />
-            <span className="notif-dot" />
+            {notificationCount > 0 && <span className="notif-dot" />}
           </button>
-          <button className="icon-btn" type="button" aria-label="Đổi bố cục">
+          <button
+            className={`icon-btn ${openMenu === "layout" ? "icon-btn-active" : ""}`}
+            type="button"
+            aria-label="Đổi bố cục"
+            aria-expanded={openMenu === "layout"}
+            onClick={() => toggleMenu("layout")}
+          >
             <LayoutGrid size={16} />
           </button>
           {onLogout && (
@@ -224,6 +307,81 @@ export default function Sidebar({
             </button>
           )}
         </div>
+
+        {openMenu === "profile" && (
+          <div className="sidebar-popover profile-popover">
+            <div className="profile-popover-head">
+              <Avatar initial={initial} color="#58bbb3" size={34} />
+              <div>
+                <p>{user?.name || "Người dùng"}</p>
+                <small>{user?.email || "Chưa có email"}</small>
+              </div>
+            </div>
+            <button type="button" className="sidebar-popover-item" onClick={() => openSettingsTab("account")}>
+              <Settings size={14} /> Tài khoản
+            </button>
+            <button type="button" className="sidebar-popover-item" onClick={() => openSettingsTab("theme")}>
+              <Palette size={14} /> Giao diện
+            </button>
+            <button type="button" className="sidebar-popover-item" onClick={() => openSettingsTab("wsPeople")}>
+              <Users size={14} /> Thành viên
+            </button>
+          </div>
+        )}
+
+        {openMenu === "notifications" && (
+          <div className="sidebar-popover notifications-popover">
+            <div className="sidebar-popover-title">
+              <span>Thông báo</span>
+              <small>{notificationCount} mục</small>
+            </div>
+            {notifications.length > 0 ? (
+              <div className="notification-list">
+                {notifications.map(({ type, task }) => (
+                  <button
+                    key={`${type}-${task._id}`}
+                    type="button"
+                    className="notification-item"
+                    onClick={() => openNotificationTarget(type)}
+                  >
+                    <span className={`notification-icon ${type}`}>
+                      {type === "overdue" ? <AlertTriangle size={13} /> : <Calendar size={13} />}
+                    </span>
+                    <span>
+                      <strong>{task.title}</strong>
+                      <small>
+                        {type === "overdue" ? "Quá hạn" : "Hôm nay"}
+                        {task.dueDate ? ` · ${formatDate(task.dueDate)}` : ""}
+                        {task.dueTime ? ` ${task.dueTime}` : ""}
+                      </small>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="sidebar-popover-empty">Không có việc quá hạn hoặc đến hạn hôm nay.</p>
+            )}
+          </div>
+        )}
+
+        {openMenu === "layout" && (
+          <div className="sidebar-popover layout-popover">
+            <div className="sidebar-popover-title">
+              <span>Bố cục</span>
+              <small>Đổi nhanh chế độ xem</small>
+            </div>
+            {layoutOptions.map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                className={`sidebar-popover-item ${viewMode === option.id ? "active" : ""}`}
+                onClick={() => changeLayout(option.id)}
+              >
+                <option.Icon size={14} /> {option.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Add task */}
@@ -256,7 +414,7 @@ export default function Sidebar({
       {/* All tasks shortcut */}
       <div style={{ padding: "2px 4px 0" }}>
         <button
-          className={`workspace-btn project-item-btn ${!activeProjectId ? "active" : ""}`}
+          className={`workspace-btn project-item-btn ${activeView === "all" && !activeProjectId ? "active" : ""}`}
           type="button"
           onClick={() => onProjectSelect?.(null)}
         >

@@ -23,6 +23,14 @@ const projectSchema = new Schema(
     view: { type: String, enum: ["list", "board", "calendar"], default: "list" },
     type: { type: String, enum: ["personal", "team"], default: "personal" },
     isFavorite: { type: Boolean, default: false },
+    sharedWith: [
+      {
+        email: { type: String, required: true, lowercase: true, trim: true },
+        role: { type: String, enum: ["viewer", "editor"], default: "viewer" },
+        status: { type: String, enum: ["pending", "accepted"], default: "pending" },
+        invitedAt: { type: Date, default: Date.now },
+      },
+    ],
   },
   { timestamps: true }
 );
