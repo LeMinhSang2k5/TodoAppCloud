@@ -16,9 +16,12 @@ export default function FiltersView({
   error,
   onToggle,
   onDelete,
+  onEdit,
   onAdd,
   projects = [],
   activeProject = null,
+  userInitial = "U",
+  readOnly = false,
 }) {
   const [activeFilter, setActiveFilter] = useState(null);
   const [showAdd, setShowAdd] = useState(false);
@@ -114,29 +117,39 @@ export default function FiltersView({
 
         <div className="task-list">
           {filteredTasks.map((t) => (
-            <TaskItem key={t._id} task={t} onToggle={onToggle} onDelete={onDelete} />
+            <TaskItem
+              key={t._id}
+              task={t}
+              onToggle={onToggle}
+              onDelete={onDelete}
+              onEdit={onEdit}
+              userInitial={userInitial}
+              readOnly={readOnly}
+            />
           ))}
           {!loading && !error && filteredTasks.length === 0 && (
             <p className="view-empty-state">Không có công việc nào khớp bộ lọc này.</p>
           )}
         </div>
 
-        {showAdd ? (
-          <AddTaskInline
-            defaultProject={activeProject?.name || "Inbox"}
-            defaultProjectId={activeProject?._id || ""}
-            lockProject={Boolean(activeProject)}
-            projects={projects}
-            onAdd={async (data) => {
-              await onAdd(data);
-              setShowAdd(false);
-            }}
-            onCancel={() => setShowAdd(false)}
-          />
-        ) : (
-          <button className="ghost-add-task" type="button" onClick={() => setShowAdd(true)}>
-            <Plus size={14} /> Thêm công việc
-          </button>
+        {!readOnly && (
+          showAdd ? (
+            <AddTaskInline
+              defaultProject={activeProject?.name || "Inbox"}
+              defaultProjectId={activeProject?._id || ""}
+              lockProject={Boolean(activeProject)}
+              projects={projects}
+              onAdd={async (data) => {
+                await onAdd(data);
+                setShowAdd(false);
+              }}
+              onCancel={() => setShowAdd(false)}
+            />
+          ) : (
+            <button className="ghost-add-task" type="button" onClick={() => setShowAdd(true)}>
+              <Plus size={14} /> Thêm công việc
+            </button>
+          )
         )}
       </div>
     </div>

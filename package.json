@@ -10,13 +10,17 @@
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1 --port 4173",
     "start": "node server/index.js",
-    "start:server": "node server/index.js"
+    "start:server": "node server/index.js",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^9.0.0",
     "jsonwebtoken": "^9.0.3",
     "lucide-react": "^1.16.0",
     "mongoose": "^9.6.2",
@@ -26,6 +30,8 @@
   "devDependencies": {
     "concurrently": "^9.2.1",
     "nodemon": "^3.1.14",
-    "vite": "^5.4.10"
+    "supertest": "^7.3.2",
+    "vite": "^5.4.10",
+    "vitest": "^2.1.9"
   }
 }

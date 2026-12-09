@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Calendar, LayoutGrid, List, X } from "lucide-react";
 
 const COLOR_OPTIONS = [
@@ -12,7 +12,17 @@ const COLOR_OPTIONS = [
   { name: "Teal", label: "Xanh ngọc", hex: "#009688" },
 ];
 
-export default function ProjectModal({ isOpen, onClose, onAdd, folders = [], defaultType = "personal", defaultFolderId = "" }) {
+export default function ProjectModal({
+  isOpen,
+  onClose,
+  onAdd,
+  onEdit,
+  editingProject = null,
+  folders = [],
+  defaultType = "personal",
+  defaultFolderId = "",
+}) {
+  const isEditing = Boolean(editingProject);
   const [name, setName] = useState("");
   const [color, setColor] = useState("Violet");
   const [view, setView] = useState("list");
@@ -21,35 +31,58 @@ export default function ProjectModal({ isOpen, onClose, onAdd, folders = [], def
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
+  useEffect(() => {
+    if (!isOpen) return;
+    if (editingProject) {
+      setName(editingProject.name || "");
+      setColor(editingProject.color || "Violet");
+      setView(editingProject.view || "list");
+      setType(editingProject.type || "personal");
+      const fid =
+        typeof editingProject.folderId === "object" && editingProject.folderId?._id
+          ? String(editingProject.folderId._id)
+          : editingProject.folderId
+            ? String(editingProject.folderId)
+            : "";
+      setFolderId(fid);
+    } else {
+      setName("");
+      setColor("Violet");
+      setView("list");
+      setType(defaultType);
+      setFolderId(defaultFolderId || "");
+    }
+    setError("");
+    setSubmitting(false);
+  }, [isOpen, editingProject, defaultType, defaultFolderId]);
+
   if (!isOpen) return null;
 
   const selectedColor = COLOR_OPTIONS.find((c) => c.name === color) || COLOR_OPTIONS[0];
 
-  function resetForm() {
-    setName("");
-    setColor("Violet");
-    setView("list");
-    setType(defaultType);
-    setFolderId(defaultFolderId);
+  function handleClose() {
     setError("");
     setSubmitting(false);
-  }
-
-  function handleClose() {
-    resetForm();
     onClose();
   }
 
   async function handleSubmit() {
-    if (!name.trim()) { setError("Tên dự án là bắt buộc"); return; }
+    if (!name.trim()) {
+      setError("Tên dự án là bắt buộc");
+      return;
+    }
     setSubmitting(true);
     setError("");
     try {
-      await onAdd({ name: name.trim(), color, view, type, folderId: folderId || null });
-      resetForm();
+      const payload = { name: name.trim(), color, view, type, folderId: folderId || null };
+      if (isEditing && onEdit) {
+        await onEdit(editingProject._id, payload);
+      } else {
+        await onAdd(payload);
+      }
       onClose();
     } catch (err) {
-      setError(err.message || "Tạo dự án thất bại");
+      setError(err.message || (isEditing ? "Cập nhật dự án thất bại" : "Tạo dự án thất bại"));
     } finally {
       setSubmitting(false);
     }
@@ -63,11 +96,11 @@ export default function ProjectModal({ isOpen, onClose, onAdd, folders = [], def
         className="modal project-modal"
         role="dialog"
         aria-modal="true"
-        aria-label="Thêm dự án"
+        aria-label={isEditing ? "Chỉnh sửa dự án" : "Thêm dự án"}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
-          <h3>Thêm dự án</h3>
+          <h3>{isEditing ? "Chỉnh sửa dự án" : "Thêm dự án"}</h3>
           <button className="icon-btn" type="button" onClick={handleClose} aria-label="Đóng">
             <X size={18} />
           </button>
@@ -84,7 +117,9 @@ export default function ProjectModal({ isOpen, onClose, onAdd, folders = [], def
             value={name}
             onChange={(e) => setName(e.target.value)}
             autoFocus
-            onKeyDown={(e) => { if (e.key === "Enter") handleSubmit(); }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") handleSubmit();
+            }}
           />
         </label>
 
@@ -102,7 +137,14 @@ export default function ProjectModal({ isOpen, onClose, onAdd, folders = [], def
 
         <label className="field-label">
           Loại
-          <select className="field-select" value={type} onChange={(e) => { setType(e.target.value); setFolderId(""); }}>
+          <select
+            className="field-select"
+            value={type}
+            onChange={(e) => {
+              setType(e.target.value);
+              setFolderId("");
+            }}
+          >
             <option value="personal">Cá nhân</option>
             <option value="team">Nhóm</option>
           </select>
@@ -136,7 +178,7 @@ export default function ProjectModal({ isOpen, onClose, onAdd, folders = [], def
         <div className="modal-footer">
           <button type="button" onClick={handleClose}>Hủy</button>
           <button className="btn-primary" type="button" onClick={handleSubmit} disabled={submitting || !name.trim()}>
-            {submitting ? "Đang thêm…" : "Thêm"}
+            {submitting ? "Đang lưu…" : isEditing ? "Lưu" : "Thêm"}
           </button>
         </div>
       </section>

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Plus, RotateCcw, Sliders, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, RotateCcw, Sliders } from "lucide-react";
 import AddTaskInline from "../common/AddTaskInline";
+import { parseLocalDate, toLocalDateString } from "../../utils/dates";
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const HOUR_HEIGHT = 60; // px per hour
@@ -53,26 +54,22 @@ function isSameDay(a, b) {
   );
 }
 
-function parseLocalDate(dateInput) {
-  if (!dateInput) return null;
-  const d = new Date(dateInput);
-  return isNaN(d.getTime()) ? null : d;
-}
-
 function minutesFromMidnight(timeStr) {
   if (!timeStr) return null;
-  const [h, m] = String(timeStr).split(":").map(Number);
-  if (isNaN(h)) return null;
+  const startPart = String(timeStr).split("-")[0].trim();
+  const [h, m] = startPart.split(":").map(Number);
+  if (Number.isNaN(h)) return null;
   return h * 60 + (m || 0);
 }
 
 export default function CalendarView({
   tasks = [],
   onToggle,
-  onDelete,
+  onEdit,
   onAdd,
   projects = [],
   activeProject = null,
+  readOnly = false,
   weekStartsOn = "monday",
   showWeekends: showWeekendsSetting = true,
 }) {
@@ -82,7 +79,6 @@ export default function CalendarView({
     return d;
   }, []);
 
-  // Local controls — seeded from settings but adjustable inside the panel.
   const [weekStartPref, setWeekStartPref] = useState(weekStartsOn);
   const [showWeekends, setShowWeekends] = useState(showWeekendsSetting);
   const [sortBy, setSortBy] = useState("smart");
@@ -94,7 +90,6 @@ export default function CalendarView({
   const [currentTime, setCurrentTime] = useState(new Date());
   const scrollRef = useRef(null);
 
-  // Keep the visible week aligned when the week-start preference changes.
   useEffect(() => {
     setWeekStart((prev) => startOfWeek(prev, weekStartPref));
   }, [weekStartPref]);
@@ -107,7 +102,6 @@ export default function CalendarView({
     setShowWeekends(showWeekendsSetting);
   }, [showWeekendsSetting]);
 
-  // Refresh the "current time" indicator every minute.
   useEffect(() => {
     const timer = setInterval(() => setCurrentTime(new Date()), 60000);
     return () => clearInterval(timer);
@@ -133,7 +127,6 @@ export default function CalendarView({
           return ma - mb;
         });
       } else {
-        // "smart": time first, then priority.
         sorted.sort((a, b) => {
           const ma = minutesFromMidnight(a.dueTime) ?? 9999;
           const mb = minutesFromMidnight(b.dueTime) ?? 9999;
@@ -154,13 +147,14 @@ export default function CalendarView({
     const allDay = {};
     const timed = {};
     days.forEach((d) => {
-      allDay[d.toDateString()] = [];
-      timed[d.toDateString()] = [];
+      const key = toLocalDateString(d);
+      allDay[key] = [];
+      timed[key] = [];
     });
     visibleTasks.forEach((t) => {
       const d = parseLocalDate(t.dueDate);
       if (!d) return;
-      const key = d.toDateString();
+      const key = toLocalDateString(d);
       if (!(key in allDay)) return;
       if (t.dueTime && minutesFromMidnight(t.dueTime) !== null) {
         timed[key].push(t);
@@ -243,7 +237,7 @@ export default function CalendarView({
           <div className="cal-allday-row">
             <div className="cal-time-gutter cal-allday-label">Cả ngày</div>
             {days.map((day, i) => {
-              const key = day.toDateString();
+              const key = toLocalDateString(day);
               const dayAllTasks = allDayTasks[key] || [];
               return (
                 <div key={i} className="cal-allday-cell">
@@ -252,19 +246,19 @@ export default function CalendarView({
                       key={t._id}
                       className={`cal-task-chip ${t.done ? "cal-task-chip-done" : ""}`}
                       style={{ background: taskColor(ti) }}
-                      onClick={() => onToggle?.(t._id)}
-                      title={`${t.title} — bấm để đánh dấu hoàn thành`}
+                      onClick={() => (onEdit ? onEdit(t) : !readOnly && onToggle?.(t._id))}
+                      title={`${t.title} — bấm để xem / chỉnh sửa`}
                       type="button"
                     >
                       {t.title}
                     </button>
                   ))}
-                  {onAdd && (
+                  {!readOnly && onAdd && (
                     <button
                       className="cal-add-in-day"
                       type="button"
                       title="Thêm công việc"
-                      onClick={() => setAddingDay(day.toISOString().split("T")[0])}
+                      onClick={() => setAddingDay(toLocalDateString(day))}
                     >
                       <Plus size={11} />
                     </button>
@@ -275,11 +269,12 @@ export default function CalendarView({
           </div>
 
           {/* Inline add form */}
-          {addingDay && onAdd && (
+          {addingDay && !readOnly && onAdd && (
             <div className="cal-add-inline-wrap">
               <AddTaskInline
                 defaultProject={activeProject?.name || "Inbox"}
                 defaultProjectId={activeProject?._id || ""}
+                defaultDueDate={addingDay}
                 lockProject={Boolean(activeProject)}
                 projects={projects}
                 onAdd={async (data) => {
@@ -318,7 +313,7 @@ export default function CalendarView({
 
             {/* Timed task chips */}
             {days.map((day, di) => {
-              const key = day.toDateString();
+              const key = toLocalDateString(day);
               const tTasks = timedTasks[key] || [];
               return tTasks.map((t, ti) => {
                 const mins = minutesFromMidnight(t.dueTime);
@@ -337,7 +332,7 @@ export default function CalendarView({
                       background: taskColor(ti),
                       minHeight: HOUR_HEIGHT * 0.5,
                     }}
-                    onClick={() => onToggle?.(t._id)}
+                    onClick={() => (onEdit ? onEdit(t) : !readOnly && onToggle?.(t._id))}
                     title={`${t.title} lúc ${t.dueTime}`}
                     type="button"
                   >
@@ -353,20 +348,7 @@ export default function CalendarView({
 
       {/* Layout / filter panel */}
       {showPanel && (
-        <aside
-          className="calendar-layout-panel"
-          style={{
-            width: "280px",
-            borderLeft: "1px solid var(--line)",
-            background: "var(--panel)",
-            padding: "20px 16px",
-            display: "flex",
-            flexDirection: "column",
-            gap: "18px",
-            overflowY: "auto",
-            animation: "slideIn 0.2s ease",
-          }}
-        >
+        <aside className="calendar-layout-panel">
           <div>
             <h3 style={{ fontSize: "14px", fontWeight: 700, margin: "0 0 12px", display: "flex", alignItems: "center", gap: "6px" }}>
               Bố cục
@@ -375,16 +357,16 @@ export default function CalendarView({
 
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "13px", padding: "8px 0" }}>
               <span style={{ fontWeight: 600, color: "var(--muted)" }}>Bắt đầu tuần</span>
-              <div style={{ display: "flex", gap: "4px", background: "#f0eeeb", padding: "2px", borderRadius: "6px" }}>
+              <div className="cal-pill-group">
                 <button
                   type="button"
                   onClick={() => setWeekStartPref("monday")}
-                  style={pillStyle(weekStartPref === "monday")}
+                  className={`cal-pill-btn ${weekStartPref === "monday" ? "active" : ""}`}
                 >Thứ 2</button>
                 <button
                   type="button"
                   onClick={() => setWeekStartPref("sunday")}
-                  style={pillStyle(weekStartPref === "sunday")}
+                  className={`cal-pill-btn ${weekStartPref === "sunday" ? "active" : ""}`}
                 >Chủ nhật</button>
               </div>
             </div>
@@ -397,24 +379,8 @@ export default function CalendarView({
                 aria-checked={showWeekends}
                 aria-label="Hiển thị cuối tuần"
                 onClick={() => setShowWeekends((v) => !v)}
-                style={{
-                  width: "34px",
-                  height: "20px",
-                  borderRadius: "12px",
-                  border: 0,
-                  cursor: "pointer",
-                  background: showWeekends ? "var(--accent)" : "#ccc",
-                  position: "relative",
-                  transition: "background .15s",
-                  flexShrink: 0,
-                }}
-              >
-                <span style={{
-                  width: "14px", height: "14px", borderRadius: "50%", background: "#fff",
-                  position: "absolute", top: "3px", left: showWeekends ? "17px" : "3px",
-                  transition: "left .15s",
-                }} />
-              </button>
+                className={`settings-toggle ${showWeekends ? "settings-toggle-on" : "settings-toggle-off"}`}
+              />
             </div>
           </div>
 
@@ -428,7 +394,7 @@ export default function CalendarView({
                 <select
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value)}
-                  style={selectStyle}
+                  className="field-select"
                 >
                   <option value="smart">Thông minh</option>
                   <option value="date">Theo giờ đến hạn</option>
@@ -441,7 +407,7 @@ export default function CalendarView({
                 <select
                   value={priorityFilter}
                   onChange={(e) => setPriorityFilter(Number(e.target.value))}
-                  style={selectStyle}
+                  className="field-select"
                 >
                   {PRIORITY_OPTIONS.map((p) => (
                     <option key={p.value} value={p.value}>{p.label}</option>
@@ -468,28 +434,4 @@ export default function CalendarView({
       )}
     </div>
   );
-}
-
-const selectStyle = {
-  padding: "7px 8px",
-  border: "1px solid var(--line)",
-  borderRadius: "6px",
-  fontSize: "12.5px",
-  background: "var(--panel)",
-  color: "var(--text)",
-  cursor: "pointer",
-};
-
-function pillStyle(active) {
-  return {
-    fontSize: "11px",
-    fontWeight: active ? 700 : 600,
-    background: active ? "#fff" : "transparent",
-    color: active ? "var(--text)" : "var(--muted)",
-    padding: "3px 9px",
-    borderRadius: "4px",
-    border: 0,
-    cursor: "pointer",
-    boxShadow: active ? "0 1px 2px rgba(0,0,0,0.08)" : "none",
-  };
 }

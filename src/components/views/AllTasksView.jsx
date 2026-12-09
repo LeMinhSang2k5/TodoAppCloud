@@ -9,8 +9,10 @@ export default function AllTasksView({
   error,
   onToggle,
   onDelete,
+  onEdit,
   onAdd,
   projects = [],
+  userInitial = "U",
 }) {
   const [showAdd, setShowAdd] = useState(false);
   const activeTasks = useMemo(() => tasks.filter((t) => !t.done), [tasks]);
@@ -30,7 +32,14 @@ export default function AllTasksView({
 
         <div className="task-list">
           {activeTasks.map((t) => (
-            <TaskItem key={t._id} task={t} onToggle={onToggle} onDelete={onDelete} />
+            <TaskItem
+              key={t._id}
+              task={t}
+              onToggle={onToggle}
+              onDelete={onDelete}
+              onEdit={onEdit}
+              userInitial={userInitial}
+            />
           ))}
           {!loading && !error && activeTasks.length === 0 && (
             <p className="view-empty-state">Chưa có công việc nào đang hoạt động.</p>

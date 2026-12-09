@@ -16,8 +16,11 @@ import {
   LayoutGrid,
   LogOut,
   Palette,
+  Pencil,
   Plus,
+  Search,
   Settings,
+  Share2,
   Trash2,
   Users,
 } from "lucide-react";
@@ -25,18 +28,28 @@ import Avatar from "../common/Avatar";
 import { formatDate, isPastDate, isToday } from "../../utils/dates";
 
 const NAV_ITEMS = [
-  { id: "inbox",     label: "Hộp thư đến",     Icon: Inbox },
-  { id: "today",     label: "Hôm nay",         Icon: Calendar },
-  { id: "upcoming",  label: "Sắp tới",         Icon: Clock },
-  { id: "filters",   label: "Bộ lọc & Nhãn",   Icon: Filter },
-  { id: "completed", label: "Đã hoàn thành",   Icon: CheckCircle2 },
+  { id: "inbox", label: "Hộp thư đến", Icon: Inbox },
+  { id: "today", label: "Hôm nay", Icon: Calendar },
+  { id: "upcoming", label: "Sắp tới", Icon: Clock },
+  { id: "filters", label: "Bộ lọc & Nhãn", Icon: Filter },
+  { id: "completed", label: "Đã hoàn thành", Icon: CheckCircle2 },
 ];
 
 /* ─── Small folder row in sidebar ─────────────────────────── */
-function FolderRow({ folder, projects, activeProjectId, onProjectSelect, onDeleteProject, onDeleteFolder, onAddProjectInFolder }) {
-  const [collapsed, setCollapsed] = useState(false);
+function FolderRow({
+  folder,
+  projects,
+  activeProjectId,
+  onProjectSelect,
+  onEditProject,
+  onDeleteProject,
+  onEditFolder,
+  onDeleteFolder,
+  onAddProjectInFolder,
+}) {
+  const [collapsed, setCollapsed] = useState(Boolean(folder.isCollapsed));
   const folderProjects = projects.filter(
-    (p) => p.folderId && String(p.folderId) === String(folder._id)
+    (p) => p.folderId && String(p.folderId?._id || p.folderId) === String(folder._id)
   );
 
   return (
@@ -56,11 +69,21 @@ function FolderRow({ folder, projects, activeProjectId, onProjectSelect, onDelet
           >
             <Plus size={12} />
           </button>
+          {onEditFolder && (
+            <button
+              className="icon-btn"
+              type="button"
+              title="Sửa thư mục"
+              onClick={() => onEditFolder(folder)}
+            >
+              <Pencil size={12} />
+            </button>
+          )}
           <button
             className="icon-btn"
             type="button"
             title="Xóa thư mục"
-            onClick={() => onDeleteFolder(folder._id)}
+            onClick={() => onDeleteFolder(folder)}
           >
             <Trash2 size={12} />
           </button>
@@ -75,6 +98,7 @@ function FolderRow({ folder, projects, activeProjectId, onProjectSelect, onDelet
               project={p}
               activeProjectId={activeProjectId}
               onProjectSelect={onProjectSelect}
+              onEditProject={onEditProject}
               onDeleteProject={onDeleteProject}
               indent
             />
@@ -89,8 +113,17 @@ function FolderRow({ folder, projects, activeProjectId, onProjectSelect, onDelet
 }
 
 /* ─── Single project row ───────────────────────────────────── */
-function ProjectRow({ project, activeProjectId, onProjectSelect, onDeleteProject, indent = false }) {
+function ProjectRow({
+  project,
+  activeProjectId,
+  onProjectSelect,
+  onEditProject,
+  onDeleteProject,
+  indent = false,
+}) {
   const isActive = activeProjectId === project._id;
+  const isOwner = !project.isSharedWithMe;
+
   return (
     <button
       className={`workspace-btn project-item-btn ${isActive ? "active" : ""} ${indent ? "project-item-indent" : ""}`}
@@ -99,15 +132,48 @@ function ProjectRow({ project, activeProjectId, onProjectSelect, onDeleteProject
     >
       <span className="project-color-dot" style={{ background: project.colorHex || "#7b68ee" }} />
       <span className="project-item-name">{project.name}</span>
-      {onDeleteProject && (
+      {!isOwner && (
+        <span className="shared-role-pill">
+          {project.accessRole === "editor" ? "Sửa" : "Xem"}
+        </span>
+      )}
+      {isOwner && onEditProject && (
+        <span
+          className="project-delete-icon"
+          role="button"
+          tabIndex={0}
+          aria-label={`Sửa ${project.name}`}
+          title="Chỉnh sửa dự án"
+          onClick={(e) => {
+            e.stopPropagation();
+            onEditProject(project);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.stopPropagation();
+              onEditProject(project);
+            }
+          }}
+        >
+          <Pencil size={12} />
+        </span>
+      )}
+      {isOwner && onDeleteProject && (
         <span
           className="project-delete-icon"
           role="button"
           tabIndex={0}
           aria-label={`Xóa ${project.name}`}
-          onClick={(e) => { e.stopPropagation(); onDeleteProject(project._id); }}
+          title="Xóa dự án"
+          onClick={(e) => {
+            e.stopPropagation();
+            onDeleteProject(project);
+          }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") { e.stopPropagation(); onDeleteProject(project._id); }
+            if (e.key === "Enter" || e.key === " ") {
+              e.stopPropagation();
+              onDeleteProject(project);
+            }
           }}
         >
           <Trash2 size={13} />
@@ -118,10 +184,24 @@ function ProjectRow({ project, activeProjectId, onProjectSelect, onDeleteProject
 }
 
 /* ─── Section (Personal or Team) ──────────────────────────── */
-function ProjectSection({ label, Icon, projects, folders, activeProjectId, onProjectSelect, onDeleteProject, onDeleteFolder, onAddProject, onAddFolder, onAddProjectInFolder }) {
+function ProjectSection({
+  label,
+  Icon,
+  projects,
+  folders,
+  activeProjectId,
+  onProjectSelect,
+  onEditProject,
+  onDeleteProject,
+  onEditFolder,
+  onDeleteFolder,
+  onAddProject,
+  onAddFolder,
+  onAddProjectInFolder,
+  allowCreate = true,
+}) {
   const [collapsed, setCollapsed] = useState(false);
 
-  // Projects NOT in any folder
   const rootProjects = projects.filter((p) => !p.folderId);
 
   return (
@@ -132,19 +212,20 @@ function ProjectSection({ label, Icon, projects, folders, activeProjectId, onPro
         </span>
         <Icon size={13} className="sb-section-icon" />
         <span className="sb-section-label">{label}</span>
-        <span className="sb-section-actions" onClick={(e) => e.stopPropagation()}>
-          <button className="icon-btn" type="button" title="Thêm thư mục" onClick={onAddFolder}>
-            <FolderOpen size={13} />
-          </button>
-          <button className="icon-btn" type="button" title="Thêm dự án" onClick={() => onAddProject()}>
-            <Plus size={13} />
-          </button>
-        </span>
+        {allowCreate && (
+          <span className="sb-section-actions" onClick={(e) => e.stopPropagation()}>
+            <button className="icon-btn" type="button" title="Thêm thư mục" onClick={onAddFolder}>
+              <FolderOpen size={13} />
+            </button>
+            <button className="icon-btn" type="button" title="Thêm dự án" onClick={() => onAddProject()}>
+              <Plus size={13} />
+            </button>
+          </span>
+        )}
       </div>
 
       {!collapsed && (
         <div className="sb-section-body">
-          {/* Folders */}
           {folders.map((folder) => (
             <FolderRow
               key={folder._id}
@@ -152,19 +233,21 @@ function ProjectSection({ label, Icon, projects, folders, activeProjectId, onPro
               projects={projects}
               activeProjectId={activeProjectId}
               onProjectSelect={onProjectSelect}
+              onEditProject={onEditProject}
               onDeleteProject={onDeleteProject}
+              onEditFolder={onEditFolder}
               onDeleteFolder={onDeleteFolder}
               onAddProjectInFolder={onAddProjectInFolder}
             />
           ))}
 
-          {/* Root projects (no folder) */}
           {rootProjects.map((p) => (
             <ProjectRow
               key={p._id}
               project={p}
               activeProjectId={activeProjectId}
               onProjectSelect={onProjectSelect}
+              onEditProject={onEditProject}
               onDeleteProject={onDeleteProject}
             />
           ))}
@@ -192,13 +275,17 @@ export default function Sidebar({
   projects = [],
   folders = [],
   onAddProjectClick,
+  onEditProjectClick,
   onAddFolderClick,
+  onEditFolderClick,
   onDeleteProject,
   onDeleteFolder,
   activeProjectId,
   onProjectSelect,
   workspaceName,
   onAddTaskClick,
+  onOpenSearch,
+  onOpenHelp,
   onOpenSettingsTab,
 }) {
   const [openMenu, setOpenMenu] = useState(null);
@@ -261,8 +348,23 @@ export default function Sidebar({
     setOpenMenu(null);
   }
 
-  const personalProjects = projects.filter((p) => p.type === "team" ? false : true).filter((p) => !p.folderId || folders.some((f) => f._id === (p.folderId?._id || p.folderId) && f.type === "personal"));
-  const teamProjects = projects.filter((p) => p.type === "team").filter((p) => !p.folderId || folders.some((f) => f._id === (p.folderId?._id || p.folderId) && f.type === "team"));
+  const ownedProjects = projects.filter((p) => !p.isSharedWithMe);
+  const sharedProjects = projects.filter((p) => p.isSharedWithMe);
+
+  const personalProjects = ownedProjects
+    .filter((p) => p.type !== "team")
+    .filter(
+      (p) =>
+        !p.folderId ||
+        folders.some((f) => String(f._id) === String(p.folderId?._id || p.folderId) && f.type === "personal")
+    );
+  const teamProjects = ownedProjects
+    .filter((p) => p.type === "team")
+    .filter(
+      (p) =>
+        !p.folderId ||
+        folders.some((f) => String(f._id) === String(p.folderId?._id || p.folderId) && f.type === "team")
+    );
 
   const personalFolders = folders.filter((f) => f.type === "personal");
   const teamFolders = folders.filter((f) => f.type === "team");
@@ -385,9 +487,19 @@ export default function Sidebar({
       </div>
 
       {/* Add task */}
-      <button className="add-task-btn" type="button" onClick={() => onAddTaskClick?.()}>
+      <button className="add-task-btn" type="button" onClick={() => onAddTaskClick?.()} title="Thêm nhanh (Q)">
         <span className="add-icon"><Plus size={18} strokeWidth={3} /></span>
         Thêm công việc
+        <kbd className="kbd-badge kbd-sidebar">Q</kbd>
+      </button>
+
+      {/* Quick search */}
+      <button className="menu-item" type="button" onClick={() => onOpenSearch?.()}>
+        <span className="menu-item-left">
+          <Search size={16} className="menu-icon" />
+          Tìm kiếm
+        </span>
+        <kbd className="kbd-badge kbd-sidebar">⌘K</kbd>
       </button>
 
       {/* Navigation */}
@@ -431,7 +543,9 @@ export default function Sidebar({
         folders={personalFolders}
         activeProjectId={activeProjectId}
         onProjectSelect={onProjectSelect}
+        onEditProject={onEditProjectClick}
         onDeleteProject={onDeleteProject}
+        onEditFolder={onEditFolderClick}
         onDeleteFolder={onDeleteFolder}
         onAddProject={() => onAddProjectClick?.("personal")}
         onAddFolder={() => onAddFolderClick?.("personal")}
@@ -446,21 +560,36 @@ export default function Sidebar({
         folders={teamFolders}
         activeProjectId={activeProjectId}
         onProjectSelect={onProjectSelect}
+        onEditProject={onEditProjectClick}
         onDeleteProject={onDeleteProject}
+        onEditFolder={onEditFolderClick}
         onDeleteFolder={onDeleteFolder}
         onAddProject={() => onAddProjectClick?.("team")}
         onAddFolder={() => onAddFolderClick?.("team")}
         onAddProjectInFolder={(fid, ftype) => onAddProjectClick?.(ftype, fid)}
       />
 
-      <button className="browse-all-btn" type="button">
+      {/* Shared with me section */}
+      {sharedProjects.length > 0 && (
+        <ProjectSection
+          label="Được chia sẻ với tôi"
+          Icon={Share2}
+          projects={sharedProjects}
+          folders={[]}
+          activeProjectId={activeProjectId}
+          onProjectSelect={onProjectSelect}
+          allowCreate={false}
+        />
+      )}
+
+      <button className="browse-all-btn" type="button" onClick={() => onOpenSearch?.()}>
         <Globe size={14} />
         Xem tất cả dự án
       </button>
 
-      <button className="help-btn" type="button">
+      <button className="help-btn" type="button" onClick={() => onOpenHelp?.()}>
         <HelpCircle size={15} />
-        Trợ giúp &amp; tài nguyên
+        Trợ giúp &amp; phím tắt
       </button>
     </aside>
   );

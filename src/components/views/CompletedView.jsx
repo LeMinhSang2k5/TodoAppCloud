@@ -1,7 +1,16 @@
 import React from "react";
 import TaskItem from "../common/TaskItem";
 
-export default function CompletedView({ tasks, loading, error, onToggle, onDelete }) {
+export default function CompletedView({
+  tasks,
+  loading,
+  error,
+  onToggle,
+  onDelete,
+  onEdit,
+  userInitial = "U",
+  readOnly = false,
+}) {
   const doneTasks = [...tasks.filter((t) => t.done)].sort((a, b) => {
     if (!a.completedAt) return 1;
     if (!b.completedAt) return -1;
@@ -23,7 +32,15 @@ export default function CompletedView({ tasks, loading, error, onToggle, onDelet
 
         <div className="task-list">
           {doneTasks.map((t) => (
-            <TaskItem key={t._id} task={t} onToggle={onToggle} onDelete={onDelete} />
+            <TaskItem
+              key={t._id}
+              task={t}
+              onToggle={onToggle}
+              onDelete={onDelete}
+              onEdit={onEdit}
+              userInitial={userInitial}
+              readOnly={readOnly}
+            />
           ))}
           {!loading && !error && doneTasks.length === 0 && (
             <p className="view-empty-state">

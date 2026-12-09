@@ -7,7 +7,12 @@ export function useProjects(isAuthenticated) {
   const [error, setError] = useState("");
 
   const reload = useCallback(async () => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated) {
+      setProjects([]);
+      setError("");
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError("");
     try {

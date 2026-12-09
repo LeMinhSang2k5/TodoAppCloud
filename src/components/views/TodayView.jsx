@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Plus } from "lucide-react";
 import TaskItem from "../common/TaskItem";
 import AddTaskInline from "../common/AddTaskInline";
-import { isToday } from "../../utils/dates";
+import { getTodayDateString, isToday } from "../../utils/dates";
 
 export default function TodayView({
   tasks,
@@ -10,9 +10,12 @@ export default function TodayView({
   error,
   onToggle,
   onDelete,
+  onEdit,
   onAdd,
   projects = [],
   activeProject = null,
+  userInitial = "U",
+  readOnly = false,
 }) {
   const [showAdd, setShowAdd] = useState(false);
   const todayTasks = tasks.filter((t) => !t.done && t.dueDate && isToday(t.dueDate));
@@ -21,10 +24,7 @@ export default function TodayView({
     month: "long",
     day: "numeric",
   });
-
-  // Keep "today" in local timezone to avoid UTC date drift.
-  const now = new Date();
-  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const todayStr = getTodayDateString();
 
   return (
     <div className="list-area">
@@ -44,29 +44,40 @@ export default function TodayView({
 
         <div className="task-list">
           {todayTasks.map((t) => (
-            <TaskItem key={t._id} task={t} onToggle={onToggle} onDelete={onDelete} />
+            <TaskItem
+              key={t._id}
+              task={t}
+              onToggle={onToggle}
+              onDelete={onDelete}
+              onEdit={onEdit}
+              userInitial={userInitial}
+              readOnly={readOnly}
+            />
           ))}
           {!loading && !error && todayTasks.length === 0 && (
             <p className="view-empty-state">Hôm nay không có công việc đến hạn. Chúc bạn một ngày vui!</p>
           )}
         </div>
 
-        {showAdd ? (
-          <AddTaskInline
-            defaultProject={activeProject?.name || "Inbox"}
-            defaultProjectId={activeProject?._id || ""}
-            lockProject={Boolean(activeProject)}
-            projects={projects}
-            onAdd={async (data) => {
-              await onAdd({ ...data, dueDate: data.dueDate || todayStr });
-              setShowAdd(false);
-            }}
-            onCancel={() => setShowAdd(false)}
-          />
-        ) : (
-          <button className="ghost-add-task" type="button" onClick={() => setShowAdd(true)}>
-            <Plus size={14} /> Thêm công việc
-          </button>
+        {!readOnly && (
+          showAdd ? (
+            <AddTaskInline
+              defaultProject={activeProject?.name || "Inbox"}
+              defaultProjectId={activeProject?._id || ""}
+              defaultDueDate={todayStr}
+              lockProject={Boolean(activeProject)}
+              projects={projects}
+              onAdd={async (data) => {
+                await onAdd({ ...data, dueDate: data.dueDate || todayStr });
+                setShowAdd(false);
+              }}
+              onCancel={() => setShowAdd(false)}
+            />
+          ) : (
+            <button className="ghost-add-task" type="button" onClick={() => setShowAdd(true)}>
+              <Plus size={14} /> Thêm công việc
+            </button>
+          )
         )}
       </section>
     </div>

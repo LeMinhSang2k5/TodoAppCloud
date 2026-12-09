@@ -7,7 +7,12 @@ export function useFolders(isAuthenticated) {
   const [error, setError] = useState("");
 
   const reload = useCallback(async () => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated) {
+      setFolders([]);
+      setError("");
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError("");
     try {
@@ -20,7 +25,9 @@ export function useFolders(isAuthenticated) {
     }
   }, [isAuthenticated]);
 
-  useEffect(() => { reload(); }, [reload]);
+  useEffect(() => {
+    reload();
+  }, [reload]);
 
   const addFolder = useCallback(async (data) => {
     const created = await api.post("/folders", data);

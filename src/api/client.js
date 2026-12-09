@@ -1,7 +1,13 @@
 const API_ROOT = import.meta.env.VITE_API_URL?.replace(/\/$/, "") ?? "";
-const BASE = API_ROOT ? `${API_ROOT}/api` : "/api";
+export const API_BASE = API_ROOT ? `${API_ROOT}/api` : "/api";
 
-function getToken() {
+let unauthorizedHandler = null;
+
+export function setUnauthorizedHandler(handler) {
+  unauthorizedHandler = handler;
+}
+
+export function getToken() {
   return localStorage.getItem("token");
 }
 
@@ -13,7 +19,7 @@ async function request(path, options = {}) {
     ...options.headers,
   };
 
-  const res = await fetch(`${BASE}${path}`, { ...options, headers });
+  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
 
   if (res.status === 204) return null;
 
@@ -25,6 +31,11 @@ async function request(path, options = {}) {
   }
 
   if (!res.ok) {
+    const isAuthEndpoint = path.startsWith("/auth/");
+    if (res.status === 401 && !isAuthEndpoint && token) {
+      clearAuth();
+      unauthorizedHandler?.();
+    }
     const err = new Error(data.message || "Yêu cầu thất bại");
     err.status = res.status;
     throw err;

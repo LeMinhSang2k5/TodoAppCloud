@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, saveAuth } from "../api/client";
+import { API_BASE, api, getToken, saveAuth } from "../api/client";
 import { applyThemeMode, mergeClientSettings } from "../data/settingsData";
 
 export function useSettings(isAuthenticated) {
@@ -10,14 +10,22 @@ export function useSettings(isAuthenticated) {
   const [error, setError] = useState("");
 
   const reload = useCallback(async () => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated) {
+      const defaults = mergeClientSettings(null);
+      setSettings(defaults);
+      setAccount({ name: "", email: "" });
+      setError("");
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError("");
     try {
       const data = await api.get("/settings");
-      setSettings(mergeClientSettings(data.settings));
+      const merged = mergeClientSettings(data.settings);
+      setSettings(merged);
       setAccount({ name: data.user?.name || "", email: data.user?.email || "" });
-      applyThemeMode(mergeClientSettings(data.settings).theme.mode);
+      applyThemeMode(merged.theme.mode);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -52,7 +60,7 @@ export function useSettings(isAuthenticated) {
     try {
       const data = await api.patch("/settings/account", payload);
       setAccount({ name: data.user.name, email: data.user.email });
-      const token = localStorage.getItem("token");
+      const token = getToken();
       if (token) saveAuth({ token, user: data.user });
       return data.user;
     } catch (err) {
@@ -64,8 +72,8 @@ export function useSettings(isAuthenticated) {
   }, []);
 
   const exportBackup = useCallback(async () => {
-    const token = localStorage.getItem("token");
-    const res = await fetch("/api/settings/export", {
+    const token = getToken();
+    const res = await fetch(`${API_BASE}/settings/export`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (!res.ok) {

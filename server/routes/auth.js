@@ -1,13 +1,18 @@
 import express from "express";
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
+import { getJwtSecret } from "../config/jwt.js";
 import User from "../models/User.js";
+import { isValidEmail } from "../utils/validation.js";
 
 const router = express.Router();
-const JWT_SECRET = process.env.JWT_SECRET || "dev_secret_change_in_production";
 
-function signToken(userId) {
-  return jwt.sign({ userId: String(userId) }, JWT_SECRET, { expiresIn: "7d" });
+function signToken(user) {
+  return jwt.sign(
+    { userId: String(user._id), email: user.email },
+    getJwtSecret(),
+    { expiresIn: "7d" }
+  );
 }
 
 function ensureDatabaseReady(res) {
@@ -19,7 +24,7 @@ function ensureDatabaseReady(res) {
 }
 
 // POST /api/auth/register
-router.post("/register", async (req, res) => {
+router.post("/register", async (req, res, next) => {
   try {
     if (!ensureDatabaseReady(res)) return;
 
@@ -29,30 +34,45 @@ router.post("/register", async (req, res) => {
     const confirmPassword = req.body?.confirmPassword;
 
     if (!fullName?.trim() || !gmail?.trim() || !password) {
-      return res.status(400).json({ message: "Full name, gmail and password are required" });
-    }
-
-    if (confirmPassword && password !== confirmPassword) {
-      return res.status(400).json({ message: "Password confirmation does not match" });
+      return res.status(400).json({ message: "Full name, email and password are required" });
     }
 
     const normalizedEmail = gmail.toLowerCase().trim();
-    const existing = await User.findOne({ email: normalizedEmail });
-    if (existing) {
-      return res.status(409).json({ message: "Gmail already in use. Please log in." });
+    if (!isValidEmail(normalizedEmail)) {
+      return res.status(400).json({ message: "Please provide a valid email address" });
     }
 
-    const user = await User.create({ name: fullName.trim(), email: normalizedEmail, password });
-    const token = signToken(user._id);
+    if (typeof password !== "string" || password.length < 6) {
+      return res.status(400).json({ message: "Password must be at least 6 characters" });
+    }
+
+    if (confirmPassword !== undefined && password !== confirmPassword) {
+      return res.status(400).json({ message: "Password confirmation does not match" });
+    }
+
+    const existing = await User.findOne({ email: normalizedEmail });
+    if (existing) {
+      return res.status(409).json({ message: "Email already in use. Please log in." });
+    }
+
+    const user = await User.create({
+      name: fullName.trim().slice(0, 120),
+      email: normalizedEmail,
+      password,
+    });
+    const token = signToken(user);
 
     return res.status(201).json({ token, user });
   } catch (err) {
-    return res.status(500).json({ message: err.message });
+    if (err?.code === 11000) {
+      return res.status(409).json({ message: "Email already in use. Please log in." });
+    }
+    return next(err);
   }
 });
 
 // POST /api/auth/login
-router.post("/login", async (req, res) => {
+router.post("/login", async (req, res, next) => {
   try {
     if (!ensureDatabaseReady(res)) return;
 
@@ -60,23 +80,24 @@ router.post("/login", async (req, res) => {
     const password = req.body?.password;
 
     if (!gmail?.trim() || !password) {
-      return res.status(400).json({ message: "Gmail and password are required" });
+      return res.status(400).json({ message: "Email and password are required" });
     }
 
-    const user = await User.findOne({ email: gmail.toLowerCase().trim() });
+    const normalizedEmail = gmail.toLowerCase().trim();
+    const user = await User.findOne({ email: normalizedEmail });
     if (!user) {
-      return res.status(401).json({ message: "Invalid gmail or password" });
+      return res.status(401).json({ message: "Invalid email or password" });
     }
 
     const valid = await user.comparePassword(password);
     if (!valid) {
-      return res.status(401).json({ message: "Invalid gmail or password" });
+      return res.status(401).json({ message: "Invalid email or password" });
     }
 
-    const token = signToken(user._id);
+    const token = signToken(user);
     return res.json({ token, user });
   } catch (err) {
-    return res.status(500).json({ message: err.message });
+    return next(err);
   }
 });
 

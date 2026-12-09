@@ -1,15 +1,20 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { clearAuth, loadSavedAuth, saveAuth } from "./api/client";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { clearAuth, loadSavedAuth, saveAuth, setUnauthorizedHandler } from "./api/client";
 import AuthGate from "./components/auth/AuthGate";
 import AddTaskInline from "./components/common/AddTaskInline";
+import ToastContainer from "./components/common/Toast";
 import HomePage from "./components/landing/HomePage";
 import Sidebar from "./components/layout/Sidebar";
 import TopBar from "./components/layout/TopBar";
 import ViewTabs from "./components/layout/ViewTabs";
+import ConfirmModal from "./components/modals/ConfirmModal";
 import FolderModal from "./components/modals/FolderModal";
 import ProjectModal from "./components/modals/ProjectModal";
+import SearchModal from "./components/modals/SearchModal";
 import SettingsModal from "./components/modals/SettingsModal";
 import ShareProjectModal from "./components/modals/ShareProjectModal";
+import ShortcutsModal from "./components/modals/ShortcutsModal";
+import TaskDetailModal from "./components/modals/TaskDetailModal";
 import InsightsPanel from "./components/insights/InsightsPanel";
 import AllTasksView from "./components/views/AllTasksView";
 import BoardView from "./components/views/BoardView";
@@ -34,12 +39,27 @@ const VIEW_TITLES = {
   all: "Tất cả công việc",
 };
 
+function readProjectIdFromUrl() {
+  if (typeof window === "undefined") return null;
+  const match = window.location.pathname.match(/^\/projects\/([a-fA-F0-9]{24})\/?$/);
+  return match ? match[1] : null;
+}
+
+function syncProjectUrl(projectId) {
+  if (typeof window === "undefined") return;
+  const target = projectId ? `/projects/${projectId}` : "/";
+  if (window.location.pathname !== target) {
+    window.history.replaceState(null, "", target);
+  }
+}
+
 export default function App() {
   const [publicView, setPublicView] = useState("home");
   const [authInitialStep, setAuthInitialStep] = useState("login");
   const [user, setUser] = useState(null);
   const [isAuthenticated, setAuthenticated] = useState(false);
   const [homeViewApplied, setHomeViewApplied] = useState(false);
+  const [pendingProjectId, setPendingProjectId] = useState(() => readProjectIdFromUrl());
 
   const [activeView, setActiveView] = useState("inbox");
   const [viewMode, setViewMode] = useState("list");
@@ -48,15 +68,61 @@ export default function App() {
   const [activeSettingTab, setActiveSettingTab] = useState("productivity");
   const [activeProjectId, setActiveProjectId] = useState(null);
 
-  const [projectModal, setProjectModal] = useState({ open: false, type: "personal", folderId: null });
-  const [folderModal, setFolderModal] = useState({ open: false, type: "personal" });
+  const [projectModal, setProjectModal] = useState({
+    open: false,
+    type: "personal",
+    folderId: null,
+    editingProject: null,
+  });
+  const [folderModal, setFolderModal] = useState({
+    open: false,
+    type: "personal",
+    editingFolder: null,
+  });
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState(null);
+  const [confirmDialog, setConfirmDialog] = useState({ open: false });
+  const [toasts, setToasts] = useState([]);
+  const toastCounter = useRef(0);
+
+  const dismissToast = useCallback((id) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const pushToast = useCallback((message, { type = "success", actionLabel, onAction, duration = 3500 } = {}) => {
+    const id = ++toastCounter.current;
+    setToasts((prev) => [...prev.slice(-3), { id, message, type, actionLabel, onAction }]);
+    if (duration > 0) {
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, duration);
+    }
+  }, []);
 
   useEffect(() => {
     const saved = loadSavedAuth();
-    if (saved) { setUser(saved.user); setAuthenticated(true); }
+    if (saved) {
+      setUser(saved.user);
+      setAuthenticated(true);
+    }
   }, []);
+
+  // Auto-logout cleanly when JWT expires (HTTP 401)
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setUser(null);
+      setAuthenticated(false);
+      setPublicView("auth");
+      setAuthInitialStep("login");
+      setActiveProjectId(null);
+      setHomeViewApplied(false);
+      pushToast("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.", { type: "error", duration: 5000 });
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [pushToast]);
 
   const {
     settings,
@@ -69,12 +135,31 @@ export default function App() {
     exportBackup,
   } = useSettings(isAuthenticated);
 
-  const { tasks, loading, error, addTask, toggleTask, updateTask, deleteTask, reload: reloadTasks } = useTasks(
-    isAuthenticated,
-    { addToBottom: settings.quickAdd.addToBottom }
-  );
-  const { projects, addProject, updateProject, deleteProject } = useProjects(isAuthenticated);
-  const { folders, addFolder, deleteFolder } = useFolders(isAuthenticated);
+  const {
+    tasks,
+    loading,
+    error,
+    addTask,
+    toggleTask,
+    updateTask,
+    deleteTask,
+    reload: reloadTasks,
+  } = useTasks(isAuthenticated, { addToBottom: settings.quickAdd.addToBottom });
+
+  const {
+    projects,
+    addProject,
+    updateProject,
+    deleteProject,
+    reload: reloadProjects,
+  } = useProjects(isAuthenticated);
+
+  const {
+    folders,
+    addFolder,
+    updateFolder,
+    deleteFolder,
+  } = useFolders(isAuthenticated);
 
   useEffect(() => {
     if (account.name && account.email) {
@@ -83,15 +168,63 @@ export default function App() {
   }, [account.name, account.email]);
 
   useEffect(() => {
-    if (isAuthenticated && !homeViewApplied && settings.general.homeView) {
+    if (isAuthenticated && !homeViewApplied && !pendingProjectId && settings.general.homeView) {
       setActiveView(settings.general.homeView);
       setHomeViewApplied(true);
     }
-  }, [isAuthenticated, homeViewApplied, settings.general.homeView]);
+  }, [isAuthenticated, homeViewApplied, pendingProjectId, settings.general.homeView]);
+
+  // Apply deep link /projects/:id after projects load
+  useEffect(() => {
+    if (!isAuthenticated || !pendingProjectId || projects.length === 0) return;
+    const match = projects.find((p) => p._id === pendingProjectId);
+    if (match) {
+      setActiveProjectId(match._id);
+      setActiveView("inbox");
+      setViewMode(match.view || "list");
+      setHomeViewApplied(true);
+    }
+    setPendingProjectId(null);
+  }, [isAuthenticated, pendingProjectId, projects]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("reduce-motion", settings.theme.reduceMotion);
   }, [settings.theme.reduceMotion]);
+
+  // Global keyboard shortcuts (Cmd/Ctrl+K for search, Q for Quick Add, Escape to close)
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    function handleKeyDown(e) {
+      const target = e.target;
+      const isTyping =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((v) => !v);
+        return;
+      }
+
+      if (e.key === "Escape") {
+        setQuickAddOpen(false);
+        setSearchOpen(false);
+        setHelpOpen(false);
+        setEditingTask(null);
+        return;
+      }
+
+      if (!isTyping && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "q") {
+        e.preventDefault();
+        setQuickAddOpen(true);
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isAuthenticated]);
 
   const getTaskProjectId = (task) => {
     if (!task?.projectId) return "";
@@ -104,6 +237,9 @@ export default function App() {
     () => (activeProjectId ? projects.find((p) => p._id === activeProjectId) : null),
     [projects, activeProjectId]
   );
+
+  const activeProjectReadOnly = Boolean(activeProject && activeProject.accessRole === "viewer");
+  const userInitial = user?.name?.[0]?.toUpperCase() || "U";
 
   const scopedTasks = useMemo(() => {
     if (!activeProjectId || !activeProject) return tasks;
@@ -129,8 +265,70 @@ export default function App() {
     if (settings.quickAdd.defaultToInbox && !payload.projectId) {
       payload.project = payload.project || "Inbox";
     }
-    return addTask(payload);
-  }, [addTask, settings.quickAdd.defaultToInbox]);
+    const created = await addTask(payload);
+    pushToast("Đã thêm công việc mới");
+    return created;
+  }, [addTask, settings.quickAdd.defaultToInbox, pushToast]);
+
+  const handleToggleTask = useCallback(async (id) => {
+    try {
+      const result = await toggleTask(id);
+      if (result?.nextTask) {
+        pushToast("Đã hoàn thành và tự động tạo lần lặp tiếp theo", { type: "info" });
+      }
+    } catch (err) {
+      pushToast(err?.message || "Không thể cập nhật trạng thái", { type: "error" });
+    }
+  }, [toggleTask, pushToast]);
+
+  const handleUpdateTask = useCallback(async (id, data) => {
+    try {
+      const result = await updateTask(id, data);
+      if (result?.nextTask) {
+        pushToast("Đã lưu và tạo lịch lặp tiếp theo", { type: "info" });
+      } else {
+        pushToast("Đã cập nhật công việc");
+      }
+      return result;
+    } catch (err) {
+      pushToast(err?.message || "Không thể cập nhật công việc", { type: "error" });
+      throw err;
+    }
+  }, [updateTask, pushToast]);
+
+  const handleDeleteTask = useCallback(async (id) => {
+    try {
+      const removed = await deleteTask(id);
+      pushToast("Đã xóa công việc", {
+        type: "info",
+        duration: 5000,
+        actionLabel: removed ? "Hoàn tác" : undefined,
+        onAction: removed
+          ? async () => {
+              try {
+                await addTask({
+                  title: removed.title,
+                  note: removed.note,
+                  project: removed.project,
+                  projectId: getTaskProjectId(removed) || null,
+                  labels: removed.labels,
+                  subtasks: removed.subtasks,
+                  recurrence: removed.recurrence,
+                  priority: removed.priority,
+                  dueDate: removed.dueDate,
+                  dueTime: removed.dueTime,
+                });
+                pushToast("Đã khôi phục công việc");
+              } catch {
+                pushToast("Không thể khôi phục công việc", { type: "error" });
+              }
+            }
+          : undefined,
+      });
+    } catch (err) {
+      pushToast(err?.message || "Không thể xóa công việc", { type: "error" });
+    }
+  }, [deleteTask, addTask, pushToast]);
 
   const handleSaveSettings = useCallback(async ({ settings: draft, account: accountDraft }) => {
     await saveSettings(draft);
@@ -175,6 +373,8 @@ export default function App() {
     clearAuth();
     setUser(null);
     setAuthenticated(false);
+    setActiveProjectId(null);
+    syncProjectUrl(null);
     setPublicView("home");
     setHomeViewApplied(false);
   }
@@ -182,11 +382,13 @@ export default function App() {
   function handleProjectSelect(projectId) {
     if (!projectId || activeProjectId === projectId) {
       setActiveProjectId(null);
+      syncProjectUrl(null);
       setActiveView("all");
       setViewMode("list");
       return;
     }
     setActiveProjectId(projectId);
+    syncProjectUrl(projectId);
     const p = projects.find((pr) => pr._id === projectId);
     setActiveView("inbox");
     setViewMode(p?.view || "list");
@@ -194,26 +396,73 @@ export default function App() {
 
   function handleNavChange(view) {
     setActiveProjectId(null);
+    syncProjectUrl(null);
     setActiveView(view);
     if (view !== "inbox") setViewMode("list");
   }
 
-  async function handleDeleteProject(projectId) {
-    await deleteProject(projectId);
-    if (activeProjectId === projectId) { setActiveProjectId(null); setActiveView("inbox"); }
-    await reloadTasks();
+  function requestDeleteProject(project) {
+    const projectObj = typeof project === "string" ? projects.find((p) => p._id === project) : project;
+    if (!projectObj) return;
+    const count = tasks.filter((t) => getTaskProjectId(t) === projectObj._id).length;
+    setConfirmDialog({
+      open: true,
+      title: `Xóa dự án "${projectObj.name}"?`,
+      description:
+        count > 0
+          ? `Thao tác này sẽ xóa vĩnh viễn dự án và toàn bộ ${count} công việc bên trong.`
+          : "Dự án này sẽ bị xóa vĩnh viễn và không thể hoàn tác.",
+      confirmLabel: "Xóa dự án",
+      danger: true,
+      onConfirm: async () => {
+        await deleteProject(projectObj._id);
+        if (activeProjectId === projectObj._id) {
+          setActiveProjectId(null);
+          syncProjectUrl(null);
+          setActiveView("inbox");
+        }
+        await reloadTasks();
+        pushToast(`Đã xóa dự án "${projectObj.name}"`, { type: "info" });
+      },
+    });
   }
 
-  async function handleDeleteFolder(folderId) {
-    await deleteFolder(folderId);
+  function requestDeleteFolder(folder) {
+    const folderObj = typeof folder === "string" ? folders.find((f) => f._id === folder) : folder;
+    if (!folderObj) return;
+    setConfirmDialog({
+      open: true,
+      title: `Xóa thư mục "${folderObj.name}"?`,
+      description: "Các dự án bên trong thư mục này sẽ được giữ lại và đưa ra ngoài danh sách chính.",
+      confirmLabel: "Xóa thư mục",
+      danger: true,
+      onConfirm: async () => {
+        await deleteFolder(folderObj._id);
+        await reloadProjects();
+        pushToast(`Đã xóa thư mục "${folderObj.name}"`, { type: "info" });
+      },
+    });
   }
 
   async function handleAddProject(data) {
     await addProject(data);
+    pushToast(`Đã tạo dự án "${data.name}"`);
+  }
+
+  async function handleEditProject(id, data) {
+    await updateProject(id, data);
+    await reloadTasks();
+    pushToast("Đã cập nhật dự án");
   }
 
   async function handleAddFolder(data) {
     await addFolder(data);
+    pushToast(`Đã tạo thư mục "${data.name}"`);
+  }
+
+  async function handleEditFolder(id, data) {
+    await updateFolder(id, data);
+    pushToast("Đã cập nhật thư mục");
   }
 
   function handleOpenShare() {
@@ -225,21 +474,35 @@ export default function App() {
     setSettingsOpen(true);
   }
 
+  function isTaskReadOnly(task) {
+    if (!task) return false;
+    const pid = getTaskProjectId(task);
+    if (!pid) return false;
+    const proj = projects.find((p) => p._id === pid);
+    return proj?.accessRole === "viewer";
+  }
+
   if (!isAuthenticated) {
     if (publicView === "home") {
       return (
-        <HomePage
-          onLogin={() => { setAuthInitialStep("login"); setPublicView("auth"); }}
-          onStartForFree={() => { setAuthInitialStep("register"); setPublicView("auth"); }}
-        />
+        <>
+          <HomePage
+            onLogin={() => { setAuthInitialStep("login"); setPublicView("auth"); }}
+            onStartForFree={() => { setAuthInitialStep("register"); setPublicView("auth"); }}
+          />
+          <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+        </>
       );
     }
     return (
-      <AuthGate
-        initialStep={authInitialStep}
-        onBackHome={() => setPublicView("home")}
-        onAuthenticated={handleAuthenticated}
-      />
+      <>
+        <AuthGate
+          initialStep={authInitialStep}
+          onBackHome={() => setPublicView("home")}
+          onAuthenticated={handleAuthenticated}
+        />
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      </>
     );
   }
 
@@ -247,11 +510,14 @@ export default function App() {
     tasks: scopedTasks,
     loading,
     error,
-    onToggle: toggleTask,
-    onDelete: deleteTask,
+    onToggle: handleToggleTask,
+    onDelete: handleDeleteTask,
+    onEdit: setEditingTask,
     onAdd: handleAddTask,
     projects,
     activeProject,
+    userInitial,
+    readOnly: activeProjectReadOnly,
   };
 
   const currentTitle = activeProject
@@ -279,11 +545,14 @@ export default function App() {
           tasks={scopedTasks}
           showInsights={showInsights}
           onCloseInsights={() => setShowInsights(false)}
-          onToggle={toggleTask}
-          onDelete={deleteTask}
+          onToggle={handleToggleTask}
+          onUpdate={handleUpdateTask}
+          onDelete={handleDeleteTask}
+          onEdit={setEditingTask}
           onAdd={handleAddTask}
           projects={projects}
           activeProject={activeProject}
+          readOnly={activeProjectReadOnly}
         />
       );
     }
@@ -291,11 +560,12 @@ export default function App() {
       return renderWithInsights(
         <CalendarView
           tasks={scopedTasks}
-          onToggle={toggleTask}
-          onDelete={deleteTask}
+          onToggle={handleToggleTask}
+          onEdit={setEditingTask}
           onAdd={handleAddTask}
           projects={projects}
           activeProject={activeProject}
+          readOnly={activeProjectReadOnly}
           weekStartsOn={settings.calendars.weekStartsOn}
           showWeekends={settings.calendars.showWeekends}
         />
@@ -347,13 +617,25 @@ export default function App() {
         projects={projects}
         folders={folders}
         workspaceName={settings.workspace.name}
-        onAddProjectClick={(type, folderId) => setProjectModal({ open: true, type: type || "personal", folderId: folderId || null })}
-        onAddFolderClick={(type) => setFolderModal({ open: true, type: type || "personal" })}
-        onDeleteProject={handleDeleteProject}
-        onDeleteFolder={handleDeleteFolder}
+        onAddProjectClick={(type, folderId) =>
+          setProjectModal({ open: true, type: type || "personal", folderId: folderId || null, editingProject: null })
+        }
+        onEditProjectClick={(project) =>
+          setProjectModal({ open: true, type: project.type || "personal", folderId: project.folderId || null, editingProject: project })
+        }
+        onAddFolderClick={(type) =>
+          setFolderModal({ open: true, type: type || "personal", editingFolder: null })
+        }
+        onEditFolderClick={(folder) =>
+          setFolderModal({ open: true, type: folder.type || "personal", editingFolder: folder })
+        }
+        onDeleteProject={requestDeleteProject}
+        onDeleteFolder={requestDeleteFolder}
         activeProjectId={activeProjectId}
         onProjectSelect={handleProjectSelect}
         onAddTaskClick={() => setQuickAddOpen(true)}
+        onOpenSearch={() => setSearchOpen(true)}
+        onOpenHelp={() => setHelpOpen(true)}
         onOpenSettingsTab={(tab) => {
           setActiveSettingTab(tab);
           setSettingsOpen(true);
@@ -363,8 +645,13 @@ export default function App() {
       <main className="content">
         <TopBar
           title={currentTitle}
+          activeProject={activeProject}
           showInsights={showInsights}
+          onOpenSearch={() => setSearchOpen(true)}
           onOpenShare={handleOpenShare}
+          onEditProject={(project) =>
+            setProjectModal({ open: true, type: project.type || "personal", folderId: project.folderId || null, editingProject: project })
+          }
           onToggleInsights={() => setShowInsights((v) => !v)}
           onOpenSettings={() => setSettingsOpen(true)}
         />
@@ -388,8 +675,10 @@ export default function App() {
 
       <ProjectModal
         isOpen={projectModal.open}
-        onClose={() => setProjectModal((s) => ({ ...s, open: false }))}
+        onClose={() => setProjectModal((s) => ({ ...s, open: false, editingProject: null }))}
         onAdd={handleAddProject}
+        onEdit={handleEditProject}
+        editingProject={projectModal.editingProject}
         folders={folders}
         defaultType={projectModal.type}
         defaultFolderId={projectModal.folderId || ""}
@@ -397,8 +686,10 @@ export default function App() {
 
       <FolderModal
         isOpen={folderModal.open}
-        onClose={() => setFolderModal((s) => ({ ...s, open: false }))}
+        onClose={() => setFolderModal((s) => ({ ...s, open: false, editingFolder: null }))}
         onAdd={handleAddFolder}
+        onEdit={handleEditFolder}
+        editingFolder={folderModal.editingFolder}
         defaultType={folderModal.type}
       />
 
@@ -407,6 +698,37 @@ export default function App() {
         project={activeProject}
         onClose={() => setShareModalOpen(false)}
         onUpdate={updateProject}
+      />
+
+      <TaskDetailModal
+        isOpen={Boolean(editingTask)}
+        task={editingTask}
+        projects={projects}
+        readOnly={isTaskReadOnly(editingTask)}
+        onClose={() => setEditingTask(null)}
+        onSave={handleUpdateTask}
+        onDelete={handleDeleteTask}
+      />
+
+      <SearchModal
+        isOpen={searchOpen}
+        tasks={tasks}
+        projects={projects}
+        onClose={() => setSearchOpen(false)}
+        onSelectTask={(task) => setEditingTask(task)}
+        onSelectProject={(projectId) => handleProjectSelect(projectId)}
+      />
+
+      <ShortcutsModal isOpen={helpOpen} onClose={() => setHelpOpen(false)} />
+
+      <ConfirmModal
+        isOpen={confirmDialog.open}
+        title={confirmDialog.title}
+        description={confirmDialog.description}
+        confirmLabel={confirmDialog.confirmLabel}
+        danger={confirmDialog.danger}
+        onConfirm={confirmDialog.onConfirm}
+        onCancel={() => setConfirmDialog({ open: false })}
       />
 
       {quickAddOpen && (
@@ -422,9 +744,9 @@ export default function App() {
               <h3>Thêm công việc</h3>
             </div>
             <AddTaskInline
-              defaultProject={activeProject?.name || "Inbox"}
-              defaultProjectId={activeProject?._id || ""}
-              lockProject={Boolean(activeProject)}
+              defaultProject={!activeProjectReadOnly ? (activeProject?.name || "Inbox") : "Inbox"}
+              defaultProjectId={!activeProjectReadOnly ? (activeProject?._id || "") : ""}
+              lockProject={Boolean(activeProject && !activeProjectReadOnly)}
               projects={projects}
               onAdd={async (data) => {
                 await handleAddTask(data);
@@ -435,6 +757,8 @@ export default function App() {
           </section>
         </div>
       )}
+
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }

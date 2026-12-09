@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import AddTaskInline from "../common/AddTaskInline";
-import { formatDate, isToday } from "../../utils/dates";
+import { parseLocalDate, toLocalDateString } from "../../utils/dates";
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const DAY_LABELS = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
@@ -30,24 +30,21 @@ function addDays(date, n) {
 }
 
 function isSameDay(a, b) {
-  return a.getFullYear() === b.getFullYear() &&
+  return (
+    a.getFullYear() === b.getFullYear() &&
     a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate();
-}
-
-function parseLocalDate(dateInput) {
-  if (!dateInput) return null;
-  const d = new Date(dateInput);
-  return isNaN(d.getTime()) ? null : d;
+    a.getDate() === b.getDate()
+  );
 }
 
 function minutesFromMidnight(timeStr) {
   if (!timeStr) return null;
-  const [h, m] = timeStr.split(":").map(Number);
+  const startPart = String(timeStr).split("-")[0].trim();
+  const [h, m] = startPart.split(":").map(Number);
+  if (Number.isNaN(h)) return null;
   return h * 60 + (m || 0);
 }
 
-/* Colour palette for tasks */
 const TASK_COLORS = [
   "#4a9fe5", "#3aab7b", "#e44332", "#7b68ee",
   "#eb8909", "#009688", "#e91e63", "#246fe0",
@@ -59,17 +56,19 @@ export default function UpcomingView({
   loading,
   error,
   onToggle,
-  onDelete,
+  onEdit,
   onAdd,
   projects = [],
   activeProject = null,
+  readOnly = false,
   weekStartsOn = "monday",
   showWeekends = true,
 }) {
   const today = useMemo(() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; }, []);
   const [weekStart, setWeekStart] = useState(() => startOfWeek(today, weekStartsOn));
-  const [addingDay, setAddingDay] = useState(null); // Date string for inline add
-  const [viewLayout, setViewLayout] = useState("week"); // week | month (month is future)
+  const [monthCursor, setMonthCursor] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
+  const [addingDay, setAddingDay] = useState(null);
+  const [viewLayout, setViewLayout] = useState("week"); // week | month
   const scrollRef = useRef(null);
 
   const days = useMemo(() => {
@@ -78,78 +77,104 @@ export default function UpcomingView({
     return all.filter((d) => d.getDay() !== 0 && d.getDay() !== 6);
   }, [weekStart, showWeekends]);
 
+  const monthGridDays = useMemo(() => {
+    const firstOfMonth = new Date(monthCursor.getFullYear(), monthCursor.getMonth(), 1);
+    const gridStart = startOfWeek(firstOfMonth, weekStartsOn);
+    return Array.from({ length: 42 }, (_, i) => addDays(gridStart, i));
+  }, [monthCursor, weekStartsOn]);
+
+  const monthDayHeaders = useMemo(() => {
+    return weekStartsOn === "monday"
+      ? ["T2", "T3", "T4", "T5", "T6", "T7", "CN"]
+      : ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
+  }, [weekStartsOn]);
+
   useEffect(() => {
     setWeekStart(startOfWeek(today, weekStartsOn));
   }, [weekStartsOn, today]);
 
-  // Current time for indicator
   const now = new Date();
   const nowMinutes = now.getHours() * 60 + now.getMinutes();
   const nowDayIdx = days.findIndex((d) => isSameDay(d, now));
 
-  // Group tasks
-  const tasksByDay = useMemo(() => {
+  const tasksByDateKey = useMemo(() => {
     const map = {};
-    days.forEach((d) => { map[d.toDateString()] = []; });
     tasks.forEach((t) => {
       const d = parseLocalDate(t.dueDate);
       if (!d) return;
-      const key = d.toDateString();
-      if (map[key]) map[key].push(t);
+      const key = toLocalDateString(d);
+      if (!map[key]) map[key] = [];
+      map[key].push(t);
     });
     return map;
-  }, [tasks, days]);
+  }, [tasks]);
 
-  const allDayTasks = useMemo(() => {
-    const map = {};
-    days.forEach((d) => { map[d.toDateString()] = []; });
+  const { allDayTasks, timedTasks } = useMemo(() => {
+    const allDay = {};
+    const timed = {};
+    days.forEach((d) => {
+      const key = toLocalDateString(d);
+      allDay[key] = [];
+      timed[key] = [];
+    });
     tasks.forEach((t) => {
       const d = parseLocalDate(t.dueDate);
       if (!d) return;
-      const key = d.toDateString();
-      if (map[key] && !t.dueTime) map[key].push(t);
+      const key = toLocalDateString(d);
+      if (!(key in allDay)) return;
+      if (t.dueTime && minutesFromMidnight(t.dueTime) !== null) {
+        timed[key].push(t);
+      } else {
+        allDay[key].push(t);
+      }
     });
-    return map;
+    return { allDayTasks: allDay, timedTasks: timed };
   }, [tasks, days]);
 
-  const timedTasks = useMemo(() => {
-    const map = {};
-    days.forEach((d) => { map[d.toDateString()] = []; });
-    tasks.forEach((t) => {
-      const d = parseLocalDate(t.dueDate);
-      if (!d || !t.dueTime) return;
-      const key = d.toDateString();
-      if (map[key]) map[key].push(t);
-    });
-    return map;
-  }, [tasks, days]);
+  function prevPeriod() {
+    if (viewLayout === "month") {
+      setMonthCursor((m) => new Date(m.getFullYear(), m.getMonth() - 1, 1));
+    } else {
+      setWeekStart((w) => addDays(w, -7));
+    }
+  }
 
-  function prevWeek() { setWeekStart((w) => addDays(w, -7)); }
-  function nextWeek() { setWeekStart((w) => addDays(w, 7)); }
-  function goToday() { setWeekStart(startOfWeek(today, weekStartsOn)); }
+  function nextPeriod() {
+    if (viewLayout === "month") {
+      setMonthCursor((m) => new Date(m.getFullYear(), m.getMonth() + 1, 1));
+    } else {
+      setWeekStart((w) => addDays(w, 7));
+    }
+  }
+
+  function goToday() {
+    setWeekStart(startOfWeek(today, weekStartsOn));
+    setMonthCursor(new Date(today.getFullYear(), today.getMonth(), 1));
+  }
 
   const headerLabel = useMemo(() => {
+    if (viewLayout === "month") {
+      return `${MONTH_NAMES[monthCursor.getMonth()]} ${monthCursor.getFullYear()}`;
+    }
     const months = new Set(days.map((d) => d.getMonth()));
     const years = new Set(days.map((d) => d.getFullYear()));
     const yearStr = [...years].join(" – ");
     if (months.size === 1) return `${MONTH_NAMES[[...months][0]]} ${yearStr}`;
     return [...months].map((m) => MONTH_NAMES[m]).join(" – ") + " " + yearStr;
-  }, [days]);
+  }, [days, monthCursor, viewLayout]);
 
-  const HOUR_HEIGHT = 60; // px per hour
-
+  const HOUR_HEIGHT = 60;
   const dayCount = days.length || 7;
 
   return (
     <div className="cal-shell">
-      {/* ── Toolbar ─────────────────────────────────────────── */}
       <div className="cal-toolbar">
         <div className="cal-toolbar-left">
           <button className="cal-today-btn" onClick={goToday} type="button">Hôm nay</button>
-          <button className="cal-nav-btn" onClick={prevWeek} type="button" aria-label="Tuần trước">
+          <button className="cal-nav-btn" onClick={prevPeriod} type="button" aria-label="Kỳ trước">
             <ChevronLeft size={16} />
           </button>
-          <button className="cal-nav-btn" onClick={nextWeek} type="button" aria-label="Tuần sau">
+          <button className="cal-nav-btn" onClick={nextPeriod} type="button" aria-label="Kỳ sau">
             <ChevronRight size={16} />
           </button>
           <span className="cal-header-label">{headerLabel}</span>
@@ -171,131 +196,183 @@ export default function UpcomingView({
       {loading && <p className="data-state">Đang tải công việc…</p>}
       {!loading && error && <p className="data-state warning">{error}</p>}
 
-      {/* ── Calendar grid ───────────────────────────────────── */}
-      <div className="cal-grid-wrap" ref={scrollRef}>
-        {/* Day header row */}
-        <div className="cal-day-header-row">
-          <div className="cal-time-gutter" /> {/* spacer for gutter */}
-          {days.map((day, i) => {
-            const isT = isSameDay(day, today);
-            return (
-              <div key={i} className={`cal-day-header ${isT ? "cal-day-today" : ""}`}>
-                <span className="cal-day-name">{DAY_LABELS[day.getDay()]}</span>
-                <span className={`cal-day-num ${isT ? "cal-day-num-today" : ""}`}>{day.getDate()}</span>
-              </div>
-            );
-          })}
+      {addingDay && !readOnly && (
+        <div className="cal-add-inline-wrap">
+          <AddTaskInline
+            defaultProject={activeProject?.name || "Inbox"}
+            defaultProjectId={activeProject?._id || ""}
+            defaultDueDate={addingDay}
+            lockProject={Boolean(activeProject)}
+            projects={projects}
+            onAdd={async (data) => {
+              await onAdd({ ...data, dueDate: data.dueDate || addingDay });
+              setAddingDay(null);
+            }}
+            onCancel={() => setAddingDay(null)}
+          />
         </div>
+      )}
 
-        {/* All-day row */}
-        <div className="cal-allday-row">
-          <div className="cal-time-gutter cal-allday-label">Cả ngày</div>
-          {days.map((day, i) => {
-            const key = day.toDateString();
-            const dayAllTasks = allDayTasks[key] || [];
-            return (
-              <div key={i} className="cal-allday-cell">
-                {dayAllTasks.map((t, ti) => (
+      {viewLayout === "month" ? (
+        <div className="cal-month-wrap">
+          <div className="cal-month-weekdays">
+            {monthDayHeaders.map((label) => (
+              <div key={label} className="cal-month-weekday">{label}</div>
+            ))}
+          </div>
+          <div className="cal-month-grid">
+            {monthGridDays.map((day) => {
+              const key = toLocalDateString(day);
+              const isCurrentMonth = day.getMonth() === monthCursor.getMonth();
+              const isT = isSameDay(day, today);
+              const dayTasks = tasksByDateKey[key] || [];
+              return (
+                <div
+                  key={key}
+                  className={`cal-month-cell ${!isCurrentMonth ? "cal-month-outside" : ""} ${isT ? "cal-month-today" : ""}`}
+                >
+                  <div className="cal-month-cell-head">
+                    <span className={`cal-day-num ${isT ? "cal-day-num-today" : ""}`}>
+                      {day.getDate()}
+                    </span>
+                    {!readOnly && (
+                      <button
+                        type="button"
+                        className="cal-month-add-btn"
+                        title={`Thêm việc ngày ${key}`}
+                        onClick={() => setAddingDay(key)}
+                      >
+                        <Plus size={11} />
+                      </button>
+                    )}
+                  </div>
+                  <div className="cal-month-tasks">
+                    {dayTasks.slice(0, 3).map((t, ti) => (
+                      <button
+                        key={t._id}
+                        type="button"
+                        className={`cal-task-chip ${t.done ? "cal-task-chip-done" : ""}`}
+                        style={{ background: taskColor(ti) }}
+                        onClick={() => (onEdit ? onEdit(t) : !readOnly && onToggle?.(t._id))}
+                        title={t.title}
+                      >
+                        {t.dueTime ? `${t.dueTime} · ` : ""}{t.title}
+                      </button>
+                    ))}
+                    {dayTasks.length > 3 && (
+                      <span className="cal-month-more">+{dayTasks.length - 3} việc nữa</span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        <div className="cal-grid-wrap" ref={scrollRef}>
+          <div className="cal-day-header-row">
+            <div className="cal-time-gutter" />
+            {days.map((day, i) => {
+              const isT = isSameDay(day, today);
+              return (
+                <div key={i} className={`cal-day-header ${isT ? "cal-day-today" : ""}`}>
+                  <span className="cal-day-name">{DAY_LABELS[day.getDay()]}</span>
+                  <span className={`cal-day-num ${isT ? "cal-day-num-today" : ""}`}>{day.getDate()}</span>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="cal-allday-row">
+            <div className="cal-time-gutter cal-allday-label">Cả ngày</div>
+            {days.map((day, i) => {
+              const key = toLocalDateString(day);
+              const dayAllTasks = allDayTasks[key] || [];
+              return (
+                <div key={i} className="cal-allday-cell">
+                  {dayAllTasks.map((t, ti) => (
+                    <button
+                      key={t._id}
+                      className={`cal-task-chip ${t.done ? "cal-task-chip-done" : ""}`}
+                      style={{ background: taskColor(ti) }}
+                      onClick={() => (onEdit ? onEdit(t) : !readOnly && onToggle?.(t._id))}
+                      title={t.title}
+                      type="button"
+                    >
+                      {t.title}
+                    </button>
+                  ))}
+                  {!readOnly && (
+                    <button
+                      className="cal-add-in-day"
+                      type="button"
+                      title="Thêm công việc"
+                      onClick={() => setAddingDay(toLocalDateString(day))}
+                    >
+                      <Plus size={11} />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="cal-time-grid" style={{ height: HOUR_HEIGHT * 24 }}>
+            {HOURS.map((h) => (
+              <div key={h} className="cal-hour-row" style={{ top: h * HOUR_HEIGHT, height: HOUR_HEIGHT }}>
+                <div className="cal-time-gutter cal-time-label">
+                  {h === 0 ? "" : `${String(h).padStart(2, "0")}:00`}
+                </div>
+                {days.map((_, di) => (
+                  <div key={di} className="cal-hour-cell" />
+                ))}
+              </div>
+            ))}
+
+            {nowDayIdx >= 0 && (
+              <div
+                className="cal-now-line"
+                style={{
+                  top: (nowMinutes / 60) * HOUR_HEIGHT,
+                  left: `calc(var(--cal-gutter-w) + ${nowDayIdx} * (100% - var(--cal-gutter-w)) / ${dayCount})`,
+                  width: `calc((100% - var(--cal-gutter-w)) / ${dayCount})`,
+                }}
+              />
+            )}
+
+            {days.map((day, di) => {
+              const key = toLocalDateString(day);
+              const tTasks = timedTasks[key] || [];
+              return tTasks.map((t, ti) => {
+                const mins = minutesFromMidnight(t.dueTime);
+                if (mins === null) return null;
+                const topPx = (mins / 60) * HOUR_HEIGHT;
+                const colLeft = `calc(var(--cal-gutter-w) + ${di} * (100% - var(--cal-gutter-w)) / ${dayCount} + 2px)`;
+                const colW = `calc((100% - var(--cal-gutter-w)) / ${dayCount} - 4px)`;
+                return (
                   <button
                     key={t._id}
-                    className={`cal-task-chip ${t.done ? "cal-task-chip-done" : ""}`}
-                    style={{ background: taskColor(ti) }}
-                    onClick={() => onToggle(t._id)}
+                    className={`cal-timed-chip ${t.done ? "cal-task-chip-done" : ""}`}
+                    style={{
+                      top: topPx,
+                      left: colLeft,
+                      width: colW,
+                      background: taskColor(ti),
+                      minHeight: HOUR_HEIGHT * 0.5,
+                    }}
+                    onClick={() => (onEdit ? onEdit(t) : !readOnly && onToggle?.(t._id))}
                     title={t.title}
                     type="button"
                   >
-                    {t.title}
+                    <span className="cal-timed-title">{t.title}</span>
+                    <span className="cal-timed-time">{t.dueTime}</span>
                   </button>
-                ))}
-                <button
-                  className="cal-add-in-day"
-                  type="button"
-                  title="Thêm công việc"
-                  onClick={() => setAddingDay(day.toISOString().split("T")[0])}
-                >
-                  <Plus size={11} />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Inline add form (shown below all-day row) */}
-        {addingDay && (
-          <div className="cal-add-inline-wrap">
-            <AddTaskInline
-              defaultProject={activeProject?.name || "Inbox"}
-              defaultProjectId={activeProject?._id || ""}
-              lockProject={Boolean(activeProject)}
-              projects={projects}
-              onAdd={async (data) => {
-                await onAdd({ ...data, dueDate: data.dueDate || addingDay });
-                setAddingDay(null);
-              }}
-              onCancel={() => setAddingDay(null)}
-            />
+                );
+              });
+            })}
           </div>
-        )}
-
-        {/* Time grid */}
-        <div className="cal-time-grid" style={{ height: HOUR_HEIGHT * 24 }}>
-          {/* Hour lines + labels */}
-          {HOURS.map((h) => (
-            <div key={h} className="cal-hour-row" style={{ top: h * HOUR_HEIGHT, height: HOUR_HEIGHT }}>
-              <div className="cal-time-gutter cal-time-label">
-                {h === 0 ? "" : `${String(h).padStart(2, "0")}:00`}
-              </div>
-              {days.map((_, di) => (
-                <div key={di} className="cal-hour-cell" />
-              ))}
-            </div>
-          ))}
-
-          {/* Current time indicator */}
-          {nowDayIdx >= 0 && (
-            <div
-              className="cal-now-line"
-              style={{
-                top: (nowMinutes / 60) * HOUR_HEIGHT,
-                left: `calc(var(--cal-gutter-w) + ${nowDayIdx} * (100% - var(--cal-gutter-w)) / ${dayCount})`,
-                width: `calc((100% - var(--cal-gutter-w)) / ${dayCount})`,
-              }}
-            />
-          )}
-
-          {/* Timed task chips */}
-          {days.map((day, di) => {
-            const key = day.toDateString();
-            const tTasks = timedTasks[key] || [];
-            return tTasks.map((t, ti) => {
-              const mins = minutesFromMidnight(t.dueTime);
-              if (mins === null) return null;
-              const topPx = (mins / 60) * HOUR_HEIGHT;
-              const colLeft = `calc(var(--cal-gutter-w) + ${di} * (100% - var(--cal-gutter-w)) / ${dayCount} + 2px)`;
-              const colW = `calc((100% - var(--cal-gutter-w)) / ${dayCount} - 4px)`;
-              return (
-                <button
-                  key={t._id}
-                  className={`cal-timed-chip ${t.done ? "cal-task-chip-done" : ""}`}
-                  style={{
-                    top: topPx,
-                    left: colLeft,
-                    width: colW,
-                    background: taskColor(ti),
-                    minHeight: HOUR_HEIGHT * 0.5,
-                  }}
-                  onClick={() => onToggle(t._id)}
-                  title={t.title}
-                  type="button"
-                >
-                  <span className="cal-timed-title">{t.title}</span>
-                  <span className="cal-timed-time">{t.dueTime}</span>
-                </button>
-              );
-            });
-          })}
         </div>
-      </div>
+      )}
     </div>
   );
 }

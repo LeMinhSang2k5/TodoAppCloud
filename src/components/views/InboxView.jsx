@@ -9,11 +9,14 @@ export default function InboxView({
   error,
   onToggle,
   onDelete,
+  onEdit,
   onAdd,
   projects = [],
   projectMode = false,
   projectName = "",
   projectId = "",
+  userInitial = "U",
+  readOnly = false,
 }) {
   const [showAdd, setShowAdd] = useState(false);
   const inboxTasks = useMemo(() => {
@@ -31,34 +34,49 @@ export default function InboxView({
           </span>
         </div>
 
+        {readOnly && (
+          <p className="data-state">Bạn đang xem dự án này với quyền Chỉ xem.</p>
+        )}
         {loading && <p className="data-state">Đang tải công việc…</p>}
         {!loading && error && <p className="data-state warning">{error}</p>}
 
         <div className="task-list">
           {inboxTasks.map((t) => (
-            <TaskItem key={t._id} task={t} onToggle={onToggle} onDelete={onDelete} />
+            <TaskItem
+              key={t._id}
+              task={t}
+              onToggle={onToggle}
+              onDelete={onDelete}
+              onEdit={onEdit}
+              userInitial={userInitial}
+              readOnly={readOnly}
+            />
           ))}
           {!loading && !error && inboxTasks.length === 0 && (
-            <p className="view-empty-state">Hộp thư đến đang trống. Hãy thêm công việc để bắt đầu!</p>
+            <p className="view-empty-state">
+              {projectMode ? "Dự án này chưa có công việc nào." : "Hộp thư đến đang trống. Hãy thêm công việc để bắt đầu!"}
+            </p>
           )}
         </div>
 
-        {showAdd ? (
-          <AddTaskInline
-            defaultProject={projectMode ? projectName : "Inbox"}
-            defaultProjectId={projectMode ? projectId : ""}
-            lockProject={projectMode}
-            projects={projects}
-            onAdd={async (data) => {
-              await onAdd(data);
-              setShowAdd(false);
-            }}
-            onCancel={() => setShowAdd(false)}
-          />
-        ) : (
-          <button className="ghost-add-task" type="button" onClick={() => setShowAdd(true)}>
-            <Plus size={14} /> Thêm công việc
-          </button>
+        {!readOnly && (
+          showAdd ? (
+            <AddTaskInline
+              defaultProject={projectMode ? projectName : "Inbox"}
+              defaultProjectId={projectMode ? projectId : ""}
+              lockProject={projectMode}
+              projects={projects}
+              onAdd={async (data) => {
+                await onAdd(data);
+                setShowAdd(false);
+              }}
+              onCancel={() => setShowAdd(false)}
+            />
+          ) : (
+            <button className="ghost-add-task" type="button" onClick={() => setShowAdd(true)}>
+              <Plus size={14} /> Thêm công việc
+            </button>
+          )
         )}
       </section>
     </div>

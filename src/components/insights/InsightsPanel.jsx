@@ -59,6 +59,11 @@ export default function InsightsPanel({ tasks = [], activeProject = null, onClos
       .sort(sortRiskTasks)
       .slice(0, 3);
 
+    const priorityBreakdown = [1, 2, 3, 4].map((p) => ({
+      priority: p,
+      count: activeTasks.filter((t) => (t.priority || 4) === p).length,
+    }));
+
     let health = {
       className: "healthy",
       label: "Ổn định",
@@ -92,20 +97,30 @@ export default function InsightsPanel({ tasks = [], activeProject = null, onClos
       weekBars,
       completedThisWeek: weekBars.reduce((sum, count) => sum + count, 0),
       riskTasks,
+      priorityBreakdown,
       health,
     };
   }, [tasks]);
 
   const sharedWith = Array.isArray(activeProject?.sharedWith) ? activeProject.sharedWith : [];
   const collaborators = [
-    { label: "Bạn", detail: "Chủ dự án", color: "#58bbb3" },
-    ...sharedWith.slice(0, 4).map((member, index) => ({
+    {
+      label: activeProject?.isSharedWithMe ? "Chủ dự án" : "Bạn",
+      detail: "Chủ sở hữu",
+      status: "accepted",
+      color: "#58bbb3",
+    },
+    ...sharedWith.slice(0, 5).map((member, index) => ({
       label: member.email,
       detail: member.role === "editor" ? "Có thể sửa" : "Chỉ xem",
-      color: ["#eb8909", "#7b68ee", "#3aab7b", "#4a9fe5"][index % 4],
+      status: member.status || "pending",
+      color: ["#eb8909", "#7b68ee", "#3aab7b", "#4a9fe5", "#e91e63"][index % 5],
     })),
   ];
+
   const maxWeekCount = Math.max(...metrics.weekBars, 1);
+  const maxPriorityCount = Math.max(...metrics.priorityBreakdown.map((p) => p.count), 1);
+  const PRIORITY_COLORS = { 1: "#d1453b", 2: "#eb8909", 3: "#246fe0", 4: "#8b8b8b" };
   const HealthIcon = metrics.health.icon;
 
   return (
@@ -167,6 +182,29 @@ export default function InsightsPanel({ tasks = [], activeProject = null, onClos
       </div>
 
       <div className="insights-section">
+        <p className="insights-label">Phân bổ mức ưu tiên</p>
+        <div className="assignee-bars">
+          {metrics.priorityBreakdown.map(({ priority, count }) => (
+            <div key={priority} className="assignee-bar-row">
+              <span style={{ fontSize: 11.5, fontWeight: 700, width: 22, color: PRIORITY_COLORS[priority] }}>
+                P{priority}
+              </span>
+              <div className="insights-bar-track">
+                <div
+                  className="assignee-bar"
+                  style={{
+                    width: count ? `${Math.max(10, (count / maxPriorityCount) * 100)}%` : "0%",
+                    background: PRIORITY_COLORS[priority],
+                  }}
+                />
+              </div>
+              <span style={{ fontSize: 11.5, minWidth: 20, textAlign: "right" }}>{count}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="insights-section">
         <p className="insights-label">Hoàn thành</p>
         <p className="insights-week">Tuần này: {metrics.completedThisWeek}</p>
         <div className="week-chart">
@@ -174,6 +212,7 @@ export default function InsightsPanel({ tasks = [], activeProject = null, onClos
             <div key={WEEK_DAYS[index]} className="week-col">
               <div
                 className="week-bar"
+                title={`${WEEK_DAYS[index]}: ${count} việc`}
                 style={{
                   height: count ? `${Math.max(4, (count / maxWeekCount) * 38)}px` : "2px",
                   opacity: count ? 1 : 0.22,
@@ -190,18 +229,14 @@ export default function InsightsPanel({ tasks = [], activeProject = null, onClos
         <div className="assigned-row">
           <Users size={12} /> {collaborators.length} người
         </div>
-        <div className="assignee-bars">
+        <div className="insights-collab-list">
           {collaborators.map((member, index) => (
-            <div key={`${member.label}-${index}`} className="assignee-bar-row">
+            <div key={`${member.label}-${index}`} className="insights-collab-row">
               <Avatar initial={getInitial(member.label)} color={member.color} size={20} />
-              <div
-                className="assignee-bar"
-                style={{
-                  width: `${Math.max(45, 100 - index * 14)}%`,
-                  background: member.color,
-                }}
-              />
-              <span title={member.label}>{member.detail}</span>
+              <span className="insights-collab-name" title={member.label}>
+                {member.label}
+              </span>
+              <span className="insights-collab-role">{member.detail}</span>
             </div>
           ))}
         </div>

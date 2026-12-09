@@ -1,27 +1,51 @@
 import React, { useEffect, useState } from "react";
 import { X } from "lucide-react";
 
-export default function FolderModal({ isOpen, onClose, onAdd, defaultType = "personal" }) {
+export default function FolderModal({
+  isOpen,
+  onClose,
+  onAdd,
+  onEdit,
+  editingFolder = null,
+  defaultType = "personal",
+}) {
+  const isEditing = Boolean(editingFolder);
   const [name, setName] = useState("");
   const [type, setType] = useState(defaultType);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (isOpen) { setName(""); setType(defaultType); setError(""); setSubmitting(false); }
-  }, [isOpen, defaultType]);
+    if (!isOpen) return;
+    if (editingFolder) {
+      setName(editingFolder.name || "");
+      setType(editingFolder.type || "personal");
+    } else {
+      setName("");
+      setType(defaultType);
+    }
+    setError("");
+    setSubmitting(false);
+  }, [isOpen, editingFolder, defaultType]);
 
   if (!isOpen) return null;
 
   async function handleSubmit() {
-    if (!name.trim()) { setError("Tên thư mục là bắt buộc"); return; }
+    if (!name.trim()) {
+      setError("Tên thư mục là bắt buộc");
+      return;
+    }
     setSubmitting(true);
     setError("");
     try {
-      await onAdd({ name: name.trim(), type });
+      if (isEditing && onEdit) {
+        await onEdit(editingFolder._id, { name: name.trim(), type });
+      } else {
+        await onAdd({ name: name.trim(), type });
+      }
       onClose();
     } catch (err) {
-      setError(err.message || "Tạo thư mục thất bại");
+      setError(err.message || (isEditing ? "Cập nhật thư mục thất bại" : "Tạo thư mục thất bại"));
     } finally {
       setSubmitting(false);
     }
@@ -33,11 +57,11 @@ export default function FolderModal({ isOpen, onClose, onAdd, defaultType = "per
         className="modal project-modal"
         role="dialog"
         aria-modal="true"
-        aria-label="Thêm thư mục"
+        aria-label={isEditing ? "Chỉnh sửa thư mục" : "Thêm thư mục"}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
-          <h3>Thêm thư mục</h3>
+          <h3>{isEditing ? "Chỉnh sửa thư mục" : "Thêm thư mục"}</h3>
           <button className="icon-btn" type="button" onClick={onClose} aria-label="Đóng">
             <X size={18} />
           </button>
@@ -54,7 +78,9 @@ export default function FolderModal({ isOpen, onClose, onAdd, defaultType = "per
             value={name}
             onChange={(e) => setName(e.target.value)}
             autoFocus
-            onKeyDown={(e) => { if (e.key === "Enter") handleSubmit(); }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") handleSubmit();
+            }}
           />
         </label>
 
@@ -74,7 +100,7 @@ export default function FolderModal({ isOpen, onClose, onAdd, defaultType = "per
             onClick={handleSubmit}
             disabled={submitting || !name.trim()}
           >
-            {submitting ? "Đang thêm…" : "Thêm thư mục"}
+            {submitting ? "Đang lưu…" : isEditing ? "Lưu" : "Thêm thư mục"}
           </button>
         </div>
       </section>
